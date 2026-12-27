@@ -4,6 +4,8 @@ Przeglądarkowy symulator 3D fizyki samochodu, podwozia i destrukcji nadwozia w 
 
 Działa w **100% lokalnie bez Node.js i bez bundlera** (czyste moduły ES + Three.js r170 + lokalny serwer Python 3).
 
+> **Port Unreal Engine 5.8 C++ (branch `UE`):** Pełny port 1:1 fizyki 960 Hz, zgniotu Etapu 7, wkładu UN R94 Honeycomb, grafiki AAA (Lumen GI/Reflections, VSM, TSR, ClearCoat, VFX 2.0) oraz 6-aktowego Cinematic Showcase Director (`[F8]`) znajduje się w katalogu [`ue5/`](ue5/README.md). Zobacz [instrukcję UE 5.8](ue5/README.md) oraz [dokumentację architektury i audytu 1:1](docs/UE5_PORT.md).
+
 ![KINETIC IMPACT — Benchmark 5 Kolizji (1280x720 @ 30 FPS)](docs/showcase_preview.jpg)
 
 ---
@@ -169,7 +171,8 @@ ncap/
 │   ├── env/                      # 4 mapy 2K HDRI CC0 z Poly Haven (day, sunset, night, studio)
 │   └── pbr/                      # Tekstury PBR CC0 z Poly Haven (asphalt_02, concrete_floor_02)
 ├── vendor/                       # Three.js r170 + moduły JSM (GLTFLoader, RGBELoader, Bloom, Reflector)
-├── docs/                         # Architektura, raporty z prób i plan prac
+├── docs/                         # Architektura, raporty z prób, port UE 5.8 i plan prac
+├── ue5/                          # Natywny port Unreal Engine 5.8 C++ (Lumen, 960 Hz, Etap 7, VFX 2.0)
 ├── LICENSE                       # Licencja MIT dla kodu źródłowego
 └── THIRD_PARTY_NOTICES.md        # Pełne atrybucje zasobów 3D, HDRI, PBR i bibliotek
 ```

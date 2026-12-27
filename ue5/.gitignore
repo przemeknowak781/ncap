@@ -5,9 +5,11 @@ Intermediate/
 Saved/
 Build/
 
-# Generated local showcase video renders
+# Generated local showcase video renders & Python cache
 *.mp4
 *.mov
+__pycache__/
+*.pyc
 
 # IDE & compiler artifacts
 .vs/
