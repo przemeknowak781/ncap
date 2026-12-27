@@ -10,6 +10,10 @@ Działa w **100% lokalnie bez Node.js i bez bundlera** (czyste moduły ES + Thre
 
 ## Etap 7 · Poszycie i komora silnika
 
+[Film z ośmioma próbami · 55 s](outputs/NCAP-Etap7-Rozszerzony.mp4) · [Galeria etapu 7](outputs/Etap7.html) · [Wszystkie materiały i skrypty](outputs/README.md)
+
+Filmy i galerie w katalogu `outputs` korzystają z Git LFS. Aby pobrać te pliki po sklonowaniu repozytorium, uruchom `git lfs pull` z zainstalowanym Git LFS.
+
 W trybie **6 · Showcase** przełączaj stan pojazdu między **Salonowy**, **50 km/h** i **Wrak 90**. Zbliż kamerę do przedniego błotnika, żeby obejrzeć zagięcie i brzegi pęknięć maski. Kliknij **Zdejmij maskę**, żeby zobaczyć, jak wyginają się pas przedni, chłodnica, rozpórka i dolot.
 
 [Opis modelu i porównanie 11 prób z etapem 6](docs/CRASH_STAGE7.md) rozdziela wpływ grubości poszycia na kontakt od wizualnego ugięcia osprzętu. Wyniki można odtworzyć poleceniem `node tools/validate-crashes.mjs` w Node.js 24.

@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="pl">
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kinetic Impact · Porównanie ujęć</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#f5f4ed;background:#111417;font:16px/1.5 system-ui,sans-serif}
+main{width:min(1280px,94%);margin:clamp(16px,3vw,40px) auto}
+header,nav,footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+header{justify-content:space-between;margin-bottom:18px}
+header span,footer{color:#abb1b5;font-size:13px}
+h1{font-size:clamp(21px,3vw,30px);letter-spacing:-.04em;margin:0;font-weight:600}
+h1:before{content:"";display:inline-block;width:7px;height:.74em;background:#fa733b;margin-right:.45em}
+button{color:#e7ebea;background:#252a2e;border:0;border-radius:6px;padding:8px 13px;font:500 14px system-ui;cursor:pointer}
+button:hover{background:#374049}
+button[aria-pressed=true]{background:#ff874d;color:#181411}
+#view{margin:16px 0 0;position:relative;overflow:hidden;border-radius:10px;background:#1e2125}
+img{display:block;width:100%;user-select:none;pointer-events:none}
+#left{position:absolute;inset:0;clip-path:inset(0 calc(100% - var(--x)) 0 0)}
+#bar{background:#fff;position:absolute;top:0;bottom:0;left:var(--x);width:2px;box-shadow:0 0 4px #0006;transform:translateX(-1px)}
+#bar:before{content:"‹  ›";position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);white-space:pre;font:bold 20px/38px system-ui;text-align:center;background:white;width:38px;border-radius:50%;color:#191e22;box-shadow:0 2px 6px #0004}
+b{position:absolute;top:12px;left:12px;padding:5px 10px;background:#0d1218d9;border-radius:5px;font:600 12px system-ui}
+b+b{left:auto;right:12px;color:#ffad7d}
+input{opacity:0;position:absolute;inset:0;width:100%;height:100%;cursor:ew-resize;margin:0}
+#view:focus-within{outline:2px solid #ff894d;outline-offset:3px}
+#caption{margin:14px 0;font-size:clamp(14px,1.8vw,18px)}
+footer{border-top:1px solid #34393d;padding-top:12px;justify-content:space-between}a{color:inherit}
+@media(max-width:600px){nav{gap:5px}button{padding:7px 9px;font-size:13px}b{top:5px;left:5px;font-size:10px}b+b{right:5px}}
+</style>
+<main>
+<header><h1>Kinetic Impact · BMW M3 GTS</h1><span>Przeciągnij linię lub użyj strzałek ← →</span></header>
+<nav aria-label="Ujęcia"></nav>
+<div id="view" style="--x:50%">
+<img id="right" alt="Po zmianach"><img id="left" alt="Przed zmianami">
+<b>PRZED</b><b>PO</b><div id="bar"></div>
+<input type="range" min="0" max="100" step="0.5" value="50" aria-label="Procent obrazu sprzed zmian">
+</div>
+<p id="caption" aria-live="polite"></p>
+<footer><span>Chrome · WebGL · Stały kadr w każdej parze · Wersja bazowa 8b50eb7</span><span>Model <a href="https://sketchfab.com/3d-models/bmw-m3-57e9c5fb413b4f73b7f1a1cd57728354">BMW M3</a> · WARENTERTAINMENT™ · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> · adaptacja w symulatorze</span></footer>
+</main>
+<script>
+const frames=FRAMES_HERE;
+const shots=[
+['side','Profil','Na drzwiach i progach zniknęły poziome prześwity. Słabsza poświata odsłania linię przetłoczenia nad przednim kołem.'],
+['hero','Przód','Porównaj lakier na masce, detale felg, fakturę mokrego asfaltu i linię drzew.'],
+['doors','Siatka drzwi','Każdy wiersz przedstawia jedne drzwi. W lewej kolumnie widać kształt spoczynkowy, w prawej po deformacji. Przesuń linię do prawej krawędzi, żeby zobaczyć dawne szczeliny.'],
+['tips','Wydech','Cztery metalowe końcówki są teraz oddzielone od lakierowanego zderzaka. Zmienił się też profil tłumika.'],
+['wreck','Wrak','Porównaj kurtyny powietrzne, zadrapania oraz zasięg i krawędź wycieku. Rozrzut drobnych odłamków jest losowy.'],
+['sunset','Zachód','Na przetłoczeniu drzwi i tylnym nadkolu można porównać odbicia przy niskim słońcu.'],
+['night','Noc','W cieniach widać mniej ziarna. Porównaj szczególnie linię dachu i ciemne partie felg.'],
+['studio','Studio','Oświetlenie studyjne uwidacznia sposób, w jaki lakier odbija otoczenie stanowiska.']
+];
+const slide=document.querySelector('input'),view=document.querySelector('#view');
+slide.oninput=()=>view.style.setProperty('--x',slide.value+'%');
+for (const [id,label,description] of shots){
+ const btn=document.createElement('button');btn.textContent=label;
+ btn.onclick=()=>{
+  for (const x of document.querySelectorAll('button'))x.setAttribute('aria-pressed',String(x===btn));
+  document.querySelector('#right').src=frames[id][1];document.querySelector('#left').src=frames[id][0];
+  document.querySelector('#caption').textContent=description;
+  slide.value=id==='doors'?75:50;slide.oninput();
+ };
+ document.querySelector('nav').append(btn);
+}
+document.querySelector('button').click();
+</script>
+</html>

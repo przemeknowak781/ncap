@@ -1,0 +1,4 @@
+outputs/*.mp4 filter=lfs diff=lfs merge=lfs -text
+outputs/*.html filter=lfs diff=lfs merge=lfs -text
+outputs/*.png filter=lfs diff=lfs merge=lfs -text
+outputs/*.zip filter=lfs diff=lfs merge=lfs -text

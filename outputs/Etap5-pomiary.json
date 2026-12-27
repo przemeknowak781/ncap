@@ -1,0 +1,625 @@
+[
+  {
+    "barrier": "rigid",
+    "overlap": 100,
+    "targetKmh": 50,
+    "contactKmh": 49.98,
+    "peakCabinG": 34.71,
+    "peakCrushMm": 611.67,
+    "peakTimeMs": 100,
+    "peakYawDeg": 0,
+    "peakSide": "R",
+    "peakSectionsMm": [
+      366.52,
+      211.45,
+      33.7
+    ],
+    "peakFolded": true,
+    "leftMm": 1.3,
+    "rightMm": 1.3,
+    "railWorkKJ": 41.44,
+    "peakContacts": 17,
+    "broken": 4,
+    "failedHinges": 0,
+    "failedLatches": 0,
+    "fractures": {
+      "frontBumper": 2
+    },
+    "wheels": [
+      {
+        "id": "w_fl",
+        "pressureRatio": 1,
+        "rimDent": 0,
+        "toeRad": 0.04,
+        "camberRad": 0
+      },
+      {
+        "id": "w_fr",
+        "pressureRatio": 1,
+        "rimDent": 0,
+        "toeRad": -0.04,
+        "camberRad": 0
+      },
+      {
+        "id": "w_rl",
+        "pressureRatio": 1,
+        "rimDent": 0,
+        "toeRad": 0,
+        "camberRad": 0
+      },
+      {
+        "id": "w_rr",
+        "pressureRatio": 1,
+        "rimDent": 0,
+        "toeRad": 0,
+        "camberRad": 0
+      }
+    ],
+    "energyJ": {
+      "initial": 163175.15,
+      "remaining": 5174.46,
+      "external": -2681.45,
+      "gravity": -1078.4,
+      "elastic": 416.93,
+      "plastic": 66169.54,
+      "damping": 62454.05,
+      "fracture": 73.01,
+      "contact": 22845.59,
+      "ground": 1168.31,
+      "limit": 0,
+      "barrier": 0,
+      "guards": 5075.42,
+      "projection": -368.58,
+      "integration": -2629.06,
+      "residual": 1192.43
+    },
+    "maxBarrierStrokeMm": 0,
+    "detached": []
+  },
+  {
+    "barrier": "rigid",
+    "overlap": 100,
+    "targetKmh": 90,
+    "contactKmh": 89.94,
+    "peakCabinG": 85.2,
+    "peakCrushMm": 827.12,
+    "peakTimeMs": 66.67,
+    "peakYawDeg": 0,
+    "peakSide": "R",
+    "peakSectionsMm": [
+      357.62,
+      354.11,
+      115.39
+    ],
+    "peakFolded": false,
+    "leftMm": 3.35,
+    "rightMm": 3.33,
+    "railWorkKJ": 94.7,
+    "peakContacts": 23,
+    "broken": 16,
+    "failedHinges": 0,
+    "failedLatches": 1,
+    "fractures": {
+      "frontBumper": 5,
+      "hood": 2
+    },
+    "wheels": [
+      {
+        "id": "w_fl",
+        "pressureRatio": 0,
+        "rimDent": 1,
+        "toeRad": 0.06,
+        "camberRad": 0
+      },
+      {
+        "id": "w_fr",
+        "pressureRatio": 0,
+        "rimDent": 1,
+        "toeRad": -0.06,
+        "camberRad": 0
+      },
+      {
+        "id": "w_rl",
+        "pressureRatio": 1,
+        "rimDent": 0,
+        "toeRad": 0.08,
+        "camberRad": 0
+      },
+      {
+        "id": "w_rr",
+        "pressureRatio": 1,
+        "rimDent": 0,
+        "toeRad": -0.08,
+        "camberRad": 0
+      }
+    ],
+    "energyJ": {
+      "initial": 528687.5,
+      "remaining": 9664.89,
+      "external": -6770.89,
+      "gravity": -1333.83,
+      "elastic": 2184.6,
+      "plastic": 172919.16,
+      "damping": 212724.77,
+      "fracture": 529.64,
+      "contact": 109381.77,
+      "ground": 5328.4,
+      "limit": 0,
+      "barrier": 0,
+      "guards": 19971.18,
+      "projection": -3224.83,
+      "integration": -10234.95,
+      "residual": 4005.81
+    },
+    "maxBarrierStrokeMm": 0,
+    "detached": []
+  },
+  {
+    "barrier": "rigid",
+    "overlap": 40,
+    "targetKmh": 50,
+    "contactKmh": 49.98,
+    "peakCabinG": 30,
+    "peakCrushMm": 777.88,
+    "peakTimeMs": 112.5,
+    "peakYawDeg": 2.74,
+    "peakSide": "L",
+    "peakSectionsMm": [
+      362.23,
+      346.07,
+      69.59
+    ],
+    "peakFolded": true,
+    "leftMm": -1.51,
+    "rightMm": 1.59,
+    "railWorkKJ": 20.14,
+    "peakContacts": 12,
+    "broken": 10,
+    "failedHinges": 0,
+    "failedLatches": 0,
+    "fractures": {
+      "frontBumper": 2,
+      "hood": 1
+    },
+    "wheels": [
+      {
+        "id": "w_fl",
+        "pressureRatio": 0,
+        "rimDent": 0.17,
+        "toeRad": 0.09,
+        "camberRad": 0
+      },
+      {
+        "id": "w_fr",
+        "pressureRatio": 1,
+        "rimDent": 0,
+        "toeRad": 0,
+        "camberRad": 0
+      },
+      {
+        "id": "w_rl",
+        "pressureRatio": 1,
+        "rimDent": 0,
+        "toeRad": 0,
+        "camberRad": 0
+      },
+      {
+        "id": "w_rr",
+        "pressureRatio": 1,
+        "rimDent": 0,
+        "toeRad": 0,
+        "camberRad": 0
+      }
+    ],
+    "energyJ": {
+      "initial": 163175.15,
+      "remaining": 6568.84,
+      "external": -11122.97,
+      "gravity": -1283.93,
+      "elastic": 678.29,
+      "plastic": 49242.77,
+      "damping": 55313.06,
+      "fracture": 153.65,
+      "contact": 35303.79,
+      "ground": 2072.95,
+      "limit": 0,
+      "barrier": 0,
+      "guards": 6021.4,
+      "projection": -6185.37,
+      "integration": 3458.43,
+      "residual": 708.3
+    },
+    "maxBarrierStrokeMm": 0,
+    "detached": []
+  },
+  {
+    "barrier": "rigid",
+    "overlap": 40,
+    "targetKmh": 64.37376,
+    "contactKmh": 64.4,
+    "peakCabinG": 40.35,
+    "peakCrushMm": 862.68,
+    "peakTimeMs": 96.87,
+    "peakYawDeg": 2.59,
+    "peakSide": "L",
+    "peakSectionsMm": [
+      361.55,
+      345.96,
+      155.18
+    ],
+    "peakFolded": true,
+    "leftMm": 6.29,
+    "rightMm": 0.45,
+    "railWorkKJ": 35.46,
+    "peakContacts": 11,
+    "broken": 12,
+    "failedHinges": 0,
+    "failedLatches": 0,
+    "fractures": {
+      "frontBumper": 4,
+      "hood": 1
+    },
+    "wheels": [
+      {
+        "id": "w_fl",
+        "pressureRatio": 0,
+        "rimDent": 1,
+        "toeRad": 0.08,
+        "camberRad": 0
+      },
+      {
+        "id": "w_fr",
+        "pressureRatio": 1,
+        "rimDent": 0,
+        "toeRad": 0,
+        "camberRad": 0
+      },
+      {
+        "id": "w_rl",
+        "pressureRatio": 1,
+        "rimDent": 0,
+        "toeRad": 0.01,
+        "camberRad": 0
+      },
+      {
+        "id": "w_rr",
+        "pressureRatio": 1,
+        "rimDent": 0,
+        "toeRad": 0.01,
+        "camberRad": 0
+      }
+    ],
+    "energyJ": {
+      "initial": 270477.89,
+      "remaining": 1058.92,
+      "external": -12213.05,
+      "gravity": -1004.58,
+      "elastic": 1652.27,
+      "plastic": 90413.03,
+      "damping": 97496.88,
+      "fracture": 204.13,
+      "contact": 63111.46,
+      "ground": 3116.47,
+      "limit": 0,
+      "barrier": 0,
+      "guards": 8356.74,
+      "projection": -13696.33,
+      "integration": 6744.3,
+      "residual": 811.55
+    },
+    "maxBarrierStrokeMm": 0,
+    "detached": []
+  },
+  {
+    "barrier": "rigid",
+    "overlap": 40,
+    "targetKmh": 90,
+    "contactKmh": 89.94,
+    "peakCabinG": 65.49,
+    "peakCrushMm": 1008.96,
+    "peakTimeMs": 84.37,
+    "peakYawDeg": 3.83,
+    "peakSide": "L",
+    "peakSectionsMm": [
+      365.14,
+      339.94,
+      303.88
+    ],
+    "peakFolded": true,
+    "leftMm": 19.07,
+    "rightMm": -2.29,
+    "railWorkKJ": 66.27,
+    "peakContacts": 10,
+    "broken": 21,
+    "failedHinges": 0,
+    "failedLatches": 0,
+    "fractures": {
+      "frontBumper": 10,
+      "hood": 2
+    },
+    "wheels": [
+      {
+        "id": "w_fl",
+        "pressureRatio": 0,
+        "rimDent": 1,
+        "toeRad": 0.12,
+        "camberRad": -0.03
+      },
+      {
+        "id": "w_fr",
+        "pressureRatio": 1,
+        "rimDent": 0,
+        "toeRad": -0.07,
+        "camberRad": 0
+      },
+      {
+        "id": "w_rl",
+        "pressureRatio": 1,
+        "rimDent": 0,
+        "toeRad": 0.05,
+        "camberRad": 0
+      },
+      {
+        "id": "w_rr",
+        "pressureRatio": 1,
+        "rimDent": 0,
+        "toeRad": 0,
+        "camberRad": 0
+      }
+    ],
+    "energyJ": {
+      "initial": 528687.5,
+      "remaining": 854.33,
+      "external": -21864.7,
+      "gravity": -18.71,
+      "elastic": 2429.23,
+      "plastic": 173454.91,
+      "damping": 194985.65,
+      "fracture": 403.42,
+      "contact": 127802.24,
+      "ground": 8380.16,
+      "limit": 0,
+      "barrier": 0,
+      "guards": 11093.66,
+      "projection": -21889.26,
+      "integration": 7237.12,
+      "residual": 2090.05
+    },
+    "maxBarrierStrokeMm": 0,
+    "detached": []
+  },
+  {
+    "barrier": "honeycomb",
+    "overlap": 40,
+    "targetKmh": 50,
+    "contactKmh": 49.98,
+    "peakCabinG": 19.53,
+    "peakCrushMm": 657.05,
+    "peakTimeMs": 148.96,
+    "peakYawDeg": 5.58,
+    "peakSide": "L",
+    "peakSectionsMm": [
+      371.97,
+      239.99,
+      45.08
+    ],
+    "peakFolded": true,
+    "leftMm": -2.86,
+    "rightMm": 2.24,
+    "railWorkKJ": 4.07,
+    "peakContacts": 10,
+    "broken": 7,
+    "failedHinges": 0,
+    "failedLatches": 0,
+    "fractures": {
+      "frontBumper": 1,
+      "hood": 1
+    },
+    "wheels": [
+      {
+        "id": "w_fl",
+        "pressureRatio": 0,
+        "rimDent": 1,
+        "toeRad": -0.33,
+        "camberRad": 0
+      },
+      {
+        "id": "w_fr",
+        "pressureRatio": 1,
+        "rimDent": 0,
+        "toeRad": 0,
+        "camberRad": 0
+      },
+      {
+        "id": "w_rl",
+        "pressureRatio": 1,
+        "rimDent": 0,
+        "toeRad": 0,
+        "camberRad": 0
+      },
+      {
+        "id": "w_rr",
+        "pressureRatio": 1,
+        "rimDent": 0,
+        "toeRad": 0,
+        "camberRad": 0
+      }
+    ],
+    "energyJ": {
+      "initial": 163175.15,
+      "remaining": 3384.29,
+      "external": -12009.65,
+      "gravity": -1126.93,
+      "elastic": 501.64,
+      "plastic": 31917.74,
+      "damping": 39893.98,
+      "fracture": 131.86,
+      "contact": 18907.86,
+      "ground": 1493.21,
+      "limit": 0,
+      "barrier": 51453.56,
+      "guards": 5141.53,
+      "projection": -11787.12,
+      "integration": 10761.78,
+      "residual": 492.08
+    },
+    "maxBarrierStrokeMm": 475.2,
+    "detached": []
+  },
+  {
+    "barrier": "honeycomb",
+    "overlap": 40,
+    "targetKmh": 64.37376,
+    "contactKmh": 64.4,
+    "peakCabinG": 34.84,
+    "peakCrushMm": 776.75,
+    "peakTimeMs": 121.87,
+    "peakYawDeg": 4.72,
+    "peakSide": "L",
+    "peakSectionsMm": [
+      316.89,
+      354.52,
+      105.34
+    ],
+    "peakFolded": false,
+    "leftMm": 0.42,
+    "rightMm": 0.83,
+    "railWorkKJ": 16.86,
+    "peakContacts": 11,
+    "broken": 8,
+    "failedHinges": 0,
+    "failedLatches": 0,
+    "fractures": {
+      "frontBumper": 1,
+      "hood": 1
+    },
+    "wheels": [
+      {
+        "id": "w_fl",
+        "pressureRatio": 0,
+        "rimDent": 1,
+        "toeRad": -0.15,
+        "camberRad": 0
+      },
+      {
+        "id": "w_fr",
+        "pressureRatio": 1,
+        "rimDent": 0,
+        "toeRad": 0,
+        "camberRad": 0
+      },
+      {
+        "id": "w_rl",
+        "pressureRatio": 1,
+        "rimDent": 0,
+        "toeRad": 0,
+        "camberRad": 0
+      },
+      {
+        "id": "w_rr",
+        "pressureRatio": 1,
+        "rimDent": 0,
+        "toeRad": 0,
+        "camberRad": 0
+      }
+    ],
+    "energyJ": {
+      "initial": 270477.89,
+      "remaining": 9600.98,
+      "external": -15249.44,
+      "gravity": -807.08,
+      "elastic": 1044.19,
+      "plastic": 61906.8,
+      "damping": 73242.85,
+      "fracture": 204.51,
+      "contact": 37813.29,
+      "ground": 2190.04,
+      "limit": 0,
+      "barrier": 66134.76,
+      "guards": 8067.1,
+      "projection": -18080.06,
+      "integration": 13188.68,
+      "residual": 722.41
+    },
+    "maxBarrierStrokeMm": 475.2,
+    "detached": []
+  },
+  {
+    "barrier": "honeycomb",
+    "overlap": 40,
+    "targetKmh": 90,
+    "contactKmh": 89.94,
+    "peakCabinG": 49.63,
+    "peakCrushMm": 1121.67,
+    "peakTimeMs": 138.54,
+    "peakYawDeg": 14.89,
+    "peakSide": "L",
+    "peakSectionsMm": [
+      213.33,
+      454.3,
+      454.03
+    ],
+    "peakFolded": true,
+    "leftMm": 27.4,
+    "rightMm": -2.74,
+    "railWorkKJ": 55.88,
+    "peakContacts": 11,
+    "broken": 18,
+    "failedHinges": 0,
+    "failedLatches": 1,
+    "fractures": {
+      "frontBumper": 8,
+      "hood": 2
+    },
+    "wheels": [
+      {
+        "id": "w_fl",
+        "pressureRatio": 0,
+        "rimDent": 1,
+        "toeRad": -0.4,
+        "camberRad": 0
+      },
+      {
+        "id": "w_fr",
+        "pressureRatio": 1,
+        "rimDent": 0,
+        "toeRad": 0,
+        "camberRad": 0
+      },
+      {
+        "id": "w_rl",
+        "pressureRatio": 1,
+        "rimDent": 0,
+        "toeRad": 0.03,
+        "camberRad": 0
+      },
+      {
+        "id": "w_rr",
+        "pressureRatio": 1,
+        "rimDent": 0,
+        "toeRad": 0,
+        "camberRad": 0
+      }
+    ],
+    "energyJ": {
+      "initial": 528687.5,
+      "remaining": 694,
+      "external": -18209.03,
+      "gravity": -345.45,
+      "elastic": 2637.14,
+      "plastic": 145533.82,
+      "damping": 172705.45,
+      "fracture": 455.63,
+      "contact": 109514.82,
+      "ground": 4388.39,
+      "limit": 0,
+      "barrier": 75919.34,
+      "guards": 12362.04,
+      "projection": -32269.94,
+      "integration": 17183.21,
+      "residual": 1700.04
+    },
+    "maxBarrierStrokeMm": 475.2,
+    "detached": []
+  }
+]
