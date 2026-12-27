@@ -5,6 +5,10 @@ Intermediate/
 Saved/
 Build/
 
+# Generated local showcase video renders
+*.mp4
+*.mov
+
 # IDE & compiler artifacts
 .vs/
 .vscode/

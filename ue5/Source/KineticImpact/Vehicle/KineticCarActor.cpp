@@ -17,6 +17,8 @@
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "UnrealClient.h"
+#include "HighResScreenshot.h"
 
 using namespace KineticSim;
 using namespace KineticGeo;
@@ -189,15 +191,249 @@ namespace
 		return nullptr;
 	}
 
-	// Console commands for automated PIE verification & instant developer testing
+	// =========================================================================
+	// 6-ACT CINEMATIC SHOWCASE DIRECTOR & DETERMINISTIC 1920x1080 HD RECORDER
+	// =========================================================================
+	struct FKineticCinemaDirector
+	{
+		bool bActive = false;
+		bool bRecording = false;
+		int32 ActIndex = 0;
+		int32 ActFrame = 0;
+		int32 GlobalFrame = 0;
+		int32 WarmupTicks = 0;
+		bool bWaitingForShot = false;
+		double LiveTimeAccum = 0.0;
+		FString OutputDir;
+		FString TelemetryCsv;
+
+		static constexpr int32 NumActs = 6;
+		static constexpr int32 ActFrames[NumActs] = { 48, 84, 72, 72, 60, 48 }; // Total: 384 frames @ 24fps = 16.0s tight cinema reel!
+		static constexpr double FrameDt24 = 1.0 / 24.0;
+
+		static double EaseInOut(double T)
+		{
+			const double C = FMath::Clamp(T, 0.0, 1.0);
+			return C * C * (3.0 - 2.0 * C);
+		}
+
+		static void SetLighting(AKineticWorldActor* WM, EKineticLightingPreset Desired)
+		{
+			if (!WM) return;
+			for (int32 Guard = 0; Guard < 4 && WM->LightingPreset != Desired; ++Guard)
+			{
+				WM->CycleLightingPreset();
+			}
+		}
+
+		void Start(AKineticCarActor* Car, bool bInRecord)
+		{
+			if (!Car || !Car->WorldManager) return;
+			bActive = true;
+			bRecording = bInRecord;
+			ActIndex = 0;
+			ActFrame = 0;
+			GlobalFrame = 0;
+			bWaitingForShot = false;
+			LiveTimeAccum = 0.0;
+			TelemetryCsv = TEXT("frame,act,speed_kmh,peak_g,crush_m,energy_kj,hc_mm,bent_beams,broken_beams,hood_off,xray\n");
+
+			if (bRecording)
+			{
+				OutputDir = FPaths::ProjectSavedDir() / TEXT("ShowcaseFrames");
+				IFileManager::Get().MakeDirectory(*OutputDir, true);
+				TArray<FString> OldFiles;
+				IFileManager::Get().FindFiles(OldFiles, *(OutputDir / TEXT("*")), true, false);
+				for (const FString& F : OldFiles) IFileManager::Get().Delete(*(OutputDir / F));
+				Car->bShowHUD = false;
+			}
+			Car->bAudioMuted = bRecording;
+			SetupAct(Car, 0);
+		}
+
+		void Stop(AKineticCarActor* Car)
+		{
+			if (!bActive) return;
+			if (bRecording)
+			{
+				FFileHelper::SaveStringToFile(TelemetryCsv, *(OutputDir / TEXT("telemetry.csv")));
+				FFileHelper::SaveStringToFile(FString::Printf(TEXT("OK %d\n"), GlobalFrame), *(OutputDir / TEXT("done.txt")));
+				GIsHighResScreenshot = false;
+				if (Car) Car->bShowHUD = true;
+			}
+			bActive = false;
+			bRecording = false;
+			bWaitingForShot = false;
+			if (Car)
+			{
+				Car->bHoodRemoved = false;
+				Car->MeshViewMode = EKineticMeshViewMode::Normal;
+				Car->BodyMesh->SetVisibility(true);
+				Car->CameraMode = EKineticCameraMode::Chase;
+				Car->SimTimeScale = 1.0f;
+			}
+		}
+
+		void SetupAct(AKineticCarActor* Car, int32 InAct)
+		{
+			AKineticWorldActor* WM = Car->WorldManager;
+			ActIndex = InAct;
+			ActFrame = 0;
+			WarmupTicks = bRecording ? 4 : 0;
+			Car->bHoodRemoved = false;
+			Car->MeshViewMode = EKineticMeshViewMode::Normal;
+			Car->BodyMesh->SetVisibility(true);
+			Car->SoftCar.bWornTires = false;
+			Car->SoftCar.Throttle = 0.0;
+			Car->SoftCar.Brake = 0.0;
+			Car->SoftCar.SteerInput = 0.0;
+
+			switch (InAct)
+			{
+			case 0: // ACT 1: Hero Beauty Orbit — Pristine BMW M3 GTS Fire Orange + Carbon Roof + Proving Ground
+				WM->BarrierMode = EKineticBarrierMode::Rigid100;
+				SetLighting(WM, EKineticLightingPreset::Day);
+				WM->LoadScenario(EKineticScenario::CrashCompare);
+				Car->ResetCar(FVector(0.0, 0.03, -8.0), 0.0, 0.0, false);
+				break;
+
+			case 1: // ACT 2: 90 km/h Rigid Barrier Bullet-Time Impact
+				WM->BarrierMode = EKineticBarrierMode::Rigid100;
+				SetLighting(WM, EKineticLightingPreset::Day);
+				WM->LoadScenario(EKineticScenario::CrashCompare);
+				Car->ResetCar(FVector(0.0, 0.03, 60.8), 0.0, 90.0, true);
+				break;
+
+			case 2: // ACT 3: Wreck 90 km/h Golden Sunset LookDev + [U] Hood-Off Cutaway
+				SetLighting(WM, EKineticLightingPreset::Sunset);
+				WM->LoadScenario(EKineticScenario::Showcase);
+				WM->TriggerScenarioAction(2); // Wrak 90 km/h + SeedShowcaseCrashFX
+				break;
+
+			case 3: // ACT 4: 64.4 km/h 40% Offset UN R94 Deformable Honeycomb Barrier
+				WM->BarrierMode = EKineticBarrierMode::Honeycomb40;
+				SetLighting(WM, EKineticLightingPreset::Day);
+				WM->LoadScenario(EKineticScenario::CrashCompare);
+				Car->ResetCar(FVector(0.0, 0.03, 61.6), 0.0, 64.4, true);
+				break;
+
+			case 4: // ACT 5: 65 km/h Euro NCAP Steel Pole + 536-Beam X-Ray Skeleton Reveal
+				SetLighting(WM, EKineticLightingPreset::Day);
+				WM->LoadScenario(EKineticScenario::ProvingGround);
+				Car->ResetCar(FVector(14.0, 0.03, 31.4), 0.0, 65.0, true);
+				break;
+
+			case 5: // ACT 6: 105 km/h Aquaplaning Spray & Thermal Brake Finale (Sunset)
+				SetLighting(WM, EKineticLightingPreset::Sunset);
+				WM->LoadScenario(EKineticScenario::Aquaplaning);
+				Car->SoftCar.bWornTires = true;
+				Car->ResetCar(FVector(0.0, 0.03, 16.5), 0.0, 105.0, true);
+				break;
+			}
+			ApplyCamera(Car, 0.0);
+		}
+
+		double GetActTimeScale() const
+		{
+			switch (ActIndex)
+			{
+			case 0: return 1.0;
+			case 1: return (ActFrame < 10) ? 0.30 : (ActFrame < 62 ? 0.13 : 0.34);
+			case 2: return 1.0;
+			case 3: return (ActFrame < 10) ? 0.30 : (ActFrame < 54 ? 0.15 : 0.35);
+			case 4: return (ActFrame < 10) ? 0.30 : 0.17;
+			case 5: return 0.65;
+			default: return 1.0;
+			}
+		}
+
+		void ApplyCamera(AKineticCarActor* Car, double Progress) const
+		{
+			const double E = EaseInOut(Progress);
+			const FVector CarPos = Car->SoftCar.Basis.Pos;
+			FVector3d CamSim(0, 1.5, -4);
+			FVector3d TgtSim(0, 0.7, 0);
+			float Fov = 42.f;
+
+			switch (ActIndex)
+			{
+			case 0: // Full-car low hero sweep across kidney grille -> front-left 3/4 + volumetric sky
+			{
+				const double Ang = FMath::Lerp(-0.58, 0.78, E);
+				const double Rad = FMath::Lerp(4.65, 5.25, E);
+				CamSim = FVector3d(FMath::Sin(Ang) * Rad, FMath::Lerp(1.12, 1.55, E), -8.0 + FMath::Cos(Ang) * Rad);
+				TgtSim = FVector3d(0.0, 0.75, -7.85);
+				Fov = static_cast<float>(FMath::Lerp(40.0, 44.0, E));
+				break;
+			}
+			case 1: // Euro NCAP high-speed front-left 3/4 crane watching 90 km/h rigid barrier crush
+			{
+				CamSim = FVector3d(FMath::Lerp(4.15, 3.25, E), FMath::Lerp(1.32, 1.68, E), FMath::Lerp(61.2, 63.6, E));
+				TgtSim = FVector3d(0.0, 0.72, FMath::Clamp(CarPos.Z + 1.05, 62.0, 65.5));
+				Fov = 42.f;
+				break;
+			}
+			case 2: // Golden Hour LookDev orbit + [U] Hood-Off V8 / CoolingPack cutaway
+			{
+				CamSim = FVector3d(FMath::Lerp(3.75, 2.25, E), FMath::Lerp(1.48, 1.95, E), FMath::Lerp(2.85, 3.05, E));
+				TgtSim = FVector3d(0.0, 0.70, 0.85);
+				Fov = static_cast<float>(FMath::Lerp(42.0, 38.0, E));
+				break;
+			}
+			case 3: // Open -X front-left corner camera looking right into 40% UN R94 Honeycomb cladding
+			{
+				CamSim = FVector3d(FMath::Lerp(-3.45, -2.65, E), FMath::Lerp(1.18, 1.55, E), FMath::Lerp(62.2, 64.4, E));
+				TgtSim = FVector3d(0.32, 0.68, 65.35);
+				Fov = 42.f;
+				break;
+			}
+			case 4: // High crane sweeping around Euro NCAP Steel Pole + 536-Beam X-Ray reveal
+			{
+				CamSim = FVector3d(FMath::Lerp(17.8, 17.0, E), FMath::Lerp(1.90, 2.75, E), FMath::Lerp(32.2, 36.8, E));
+				TgtSim = FVector3d(14.0, 0.78, 35.15);
+				Fov = 44.f;
+				break;
+			}
+			case 5: // Low wheel-level tracking dolly through Aquaplaning spray & thermal braking
+			{
+				CamSim = FVector3d(CarPos.X + FMath::Lerp(3.15, 2.75, E), FMath::Lerp(0.88, 1.15, E), CarPos.Z + FMath::Lerp(2.45, -2.35, E));
+				TgtSim = FVector3d(CarPos.X, 0.65, CarPos.Z + 0.30);
+				Fov = 46.f;
+				break;
+			}
+			}
+
+			const FVector CamUE = SimToUE(CamSim.X, CamSim.Y, CamSim.Z);
+			const FVector TgtUE = SimToUE(TgtSim.X, TgtSim.Y, TgtSim.Z);
+			Car->CameraBoom->TargetArmLength = 0.f;
+			Car->CameraBoom->SetWorldLocation(CamUE);
+			Car->CameraBoom->SetWorldRotation((TgtUE - CamUE).Rotation());
+			Car->CameraComp->FieldOfView = Fov;
+		}
+	};
+
+	static FKineticCinemaDirector GCinemaDirector;
+
+	// Console commands for automated PIE verification & 1080p HD showcase recording
 	static FAutoConsoleCommandWithWorldAndArgs CmdKineticTest(
 		TEXT("Kinetic.Test"),
-		TEXT("Run live KineticImpact test commands: wreck90, wreck50, crash90, honeycomb64, hood, cam_orbit, cam_side, cam_chase"),
+		TEXT("Run live KineticImpact test commands: wreck90, wreck50, crash90, honeycomb64, hood, cam_orbit, cam_side, cam_chase, cinema, cinema_record"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
 			AKineticCarActor* Car = FindActiveKineticCar(World);
 			if (!Car || Args.Num() == 0) return;
 			const FString Mode = Args[0].ToLower();
+			if (Mode == TEXT("cinema_record"))
+			{
+				GCinemaDirector.Start(Car, true);
+				return;
+			}
+			else if (Mode == TEXT("cinema"))
+			{
+				if (GCinemaDirector.bActive) GCinemaDirector.Stop(Car);
+				else GCinemaDirector.Start(Car, false);
+				return;
+			}
 			if (Mode == TEXT("wreck90") && Car->WorldManager)
 			{
 				Car->WorldManager->LoadScenario(EKineticScenario::Showcase);
@@ -1271,6 +1507,11 @@ void AKineticCarActor::HandlePlayerInput(float DeltaSeconds)
 		if (PC->WasInputKeyJustPressed(EKeys::F5)) WorldManager->TriggerScenarioAction(4);
 		if (PC->WasInputKeyJustPressed(EKeys::F6)) WorldManager->TriggerScenarioAction(5);
 		if (PC->WasInputKeyJustPressed(EKeys::F7)) WorldManager->TriggerScenarioAction(6);
+		if (PC->WasInputKeyJustPressed(EKeys::F8))
+		{
+			if (GCinemaDirector.bActive) GCinemaDirector.Stop(this);
+			else GCinemaDirector.Start(this, false);
+		}
 	}
 }
 
@@ -1301,6 +1542,145 @@ void AKineticCarActor::Tick(float DeltaSeconds)
 		}
 	}
 #endif
+
+	// 6-Act Cinematic Showcase Director (live F8 preview OR deterministic 1920x1080 HD frame recording!)
+	if (GCinemaDirector.bActive && WorldManager)
+	{
+		if (GCinemaDirector.bRecording)
+		{
+			if (GCinemaDirector.bWaitingForShot)
+			{
+				if (FScreenshotRequest::IsScreenshotRequested() || GIsHighResScreenshot)
+				{
+					if (MeshViewMode != EKineticMeshViewMode::Normal) DrawSoftBodyDebugSkeleton();
+					return;
+				}
+				GCinemaDirector.bWaitingForShot = false;
+			}
+			if (GCinemaDirector.WarmupTicks > 0)
+			{
+				--GCinemaDirector.WarmupTicks;
+				GCinemaDirector.ApplyCamera(this, 0.0);
+				if (MeshViewMode != EKineticMeshViewMode::Normal) DrawSoftBodyDebugSkeleton();
+				return;
+			}
+		}
+
+		const int32 TotalActFrames = FKineticCinemaDirector::ActFrames[GCinemaDirector.ActIndex];
+		const double Progress = static_cast<double>(GCinemaDirector.ActFrame) / FMath::Max(1, TotalActFrames - 1);
+
+		// Act-specific scripted triggers
+		if (GCinemaDirector.ActIndex == 2 && GCinemaDirector.ActFrame == 34)
+		{
+			bHoodRemoved = true;
+		}
+		else if (GCinemaDirector.ActIndex == 4 && GCinemaDirector.ActFrame == 28)
+		{
+			MeshViewMode = EKineticMeshViewMode::XRay;
+		}
+		else if (GCinemaDirector.ActIndex == 5)
+		{
+			if (GCinemaDirector.ActFrame >= 24)
+			{
+				SoftCar.bHasCruiseTarget = false;
+				SoftCar.Throttle = 0.0;
+				SoftCar.Brake = 1.0;
+				SoftCar.SteerInput = 0.55;
+			}
+		}
+
+		const double BaseDt = GCinemaDirector.bRecording ? FKineticCinemaDirector::FrameDt24 : FMath::Min(static_cast<double>(DeltaSeconds), 0.04);
+		const double SimDt = BaseDt * GCinemaDirector.GetActTimeScale();
+
+		if (WorldManager->CurrentScenario != EKineticScenario::Showcase && GCinemaDirector.ActIndex != 0)
+		{
+			SoftCar.Step(SimDt, WorldManager->PhysicsWorld);
+			WorldManager->PhysicsWorld.UpdateCones(SimDt);
+			if (SoftCar.ImpactEvents.Num() > 0)
+			{
+				for (const FImpactEvent& Ev : SoftCar.ImpactEvents) WorldManager->SpawnImpactVFX(Ev);
+				SoftCar.ImpactEvents.Reset();
+			}
+			for (int32 Wi = 0; Wi < SoftCar.Wheels.Num(); ++Wi)
+			{
+				WorldManager->EmitWheelVFX(Wi, SoftCar.Wheels[Wi]);
+			}
+		}
+
+		UpdateMechanicalVisuals();
+		UpdateSuspensionVisuals();
+		UpdateDeformableBody(static_cast<float>(BaseDt));
+		UpdateWheelsAndMechanics(static_cast<float>(BaseDt));
+		UpdateAirbagsAndLights();
+		GCinemaDirector.ApplyCamera(this, Progress);
+		if (MeshViewMode != EKineticMeshViewMode::Normal) DrawSoftBodyDebugSkeleton();
+
+		if (GCinemaDirector.bRecording)
+		{
+			const FBeamStats BStats = SoftCar.GetBeamStats();
+			const FCrashPulseReport PulseRep = SoftCar.Pulse.BuildReport();
+			const double PeakGVal = (PulseRep.bValid && PulseRep.PeakG > 0.1) ? PulseRep.PeakG : SoftCar.PeakG;
+			double EnergyKJ = SoftCar.GetKineticEnergyKJ();
+			if (SoftCar.bEnergyInitialized)
+			{
+				const FEnergyReport ERep = SoftCar.Energy.BuildReport(SoftCar.Nodes, SoftCar.Beams, SoftCar.Basis, SoftCar.CrashMetrics);
+				if (ERep.Initial > 100.0) EnergyKJ = ERep.Initial / 1000.0;
+			}
+			const double HcMm = WorldManager->PhysicsWorld.bHasHoneycomb ? (WorldManager->PhysicsWorld.Honeycomb.MaxStroke * 1000.0) : 0.0;
+			GCinemaDirector.TelemetryCsv += FString::Printf(
+				TEXT("%d,%d,%.1f,%.1f,%.2f,%.1f,%.0f,%d,%d,%d,%d\n"),
+				GCinemaDirector.GlobalFrame,
+				GCinemaDirector.ActIndex + 1,
+				SoftCar.SpeedKmh,
+				PeakGVal,
+				SoftCar.CrashMetrics.PeakCrushM,
+				EnergyKJ,
+				HcMm,
+				BStats.Deformed,
+				BStats.Broken,
+				bHoodRemoved ? 1 : 0,
+				MeshViewMode == EKineticMeshViewMode::XRay ? 1 : 0);
+
+			FHighResScreenshotConfig& Cfg = GetHighResScreenshotConfig();
+			Cfg.SetResolution(1920, 1080, 1.0f);
+			Cfg.bMaskEnabled = false;
+			Cfg.bDumpBufferVisualizationTargets = false;
+			Cfg.bCaptureHDR = false;
+			GIsHighResScreenshot = true;
+			const FString ShotPath = GCinemaDirector.OutputDir / FString::Printf(TEXT("frame_%04d.png"), GCinemaDirector.GlobalFrame);
+			FScreenshotRequest::RequestScreenshot(ShotPath, false, false);
+			GCinemaDirector.bWaitingForShot = true;
+
+			++GCinemaDirector.GlobalFrame;
+			++GCinemaDirector.ActFrame;
+		}
+		else
+		{
+			GCinemaDirector.LiveTimeAccum += DeltaSeconds;
+			while (GCinemaDirector.LiveTimeAccum >= FKineticCinemaDirector::FrameDt24)
+			{
+				GCinemaDirector.LiveTimeAccum -= FKineticCinemaDirector::FrameDt24;
+				++GCinemaDirector.ActFrame;
+			}
+		}
+
+		if (GCinemaDirector.ActFrame >= TotalActFrames)
+		{
+			if (GCinemaDirector.ActIndex + 1 < FKineticCinemaDirector::NumActs)
+			{
+				GCinemaDirector.SetupAct(this, GCinemaDirector.ActIndex + 1);
+			}
+			else if (GCinemaDirector.bRecording)
+			{
+				GCinemaDirector.Stop(this);
+			}
+			else
+			{
+				GCinemaDirector.SetupAct(this, 0); // Loop cleanly in live F8 mode!
+			}
+		}
+		return;
+	}
 
 	const double SimDt = FMath::Min(static_cast<double>(DeltaSeconds), 0.04) * static_cast<double>(SimTimeScale);
 	if (WorldManager && WorldManager->CurrentScenario != EKineticScenario::Showcase)
