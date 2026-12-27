@@ -1,0 +1,22 @@
+# macOS & OS artifacts
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# Python bytecode
+__pycache__/
+*.py[cod]
+
+# Generated video frames & compiled native macOS encoder binary
+.rec_frames/
+tools/frames_to_mp4
+
+# Large locally rendered showcase videos (regenerate via Showcase -> "Nagraj Wideo (5 Kolizji)")
+benchmark_showcase.mp4
+benchmark_showcase.webm
+*.mov
+
+# Logs & temporary files
+*.log
+*.tmp
