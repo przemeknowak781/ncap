@@ -1,7 +1,11 @@
-// Real-time 960 Hz High-Density Node-Beam Soft-Body Vehicle Physics Engine
-// Proportions & 50:50 RWD dynamics calibrated for a BMW 3 Series (G20) Sport Sedan:
-// Length 4.62m, Width 1.84m, Height 1.43m, Wheelbase 2.84m, 3-box sedan profile, ~1480 kg.
+import { panelAxis, recordShortening } from './PanelStock.js';
+import { CrashPulse } from './CrashPulse.js';
+import { contactEdges, resolveEdges, correctEdges } from './SelfContact.js';
+import { Energy, kinetic, stored, beamEnergy } from './Energy.js';
+import { strikeWheel, updateWheel } from './WheelDamage.js';
+import { applyJoint, compressRail, crushStages, panelPairs, resolvePanels, shortening } from './CrashMechanics.js';
 
+const TICK = 1 / 240;
 const GRAVITY = 9.81;
 
 function clamp(v, lo, hi) {
@@ -162,6 +166,18 @@ export class SoftBodyCar {
     };
 
     this._buildTopology();
+    for (const part of Object.values(this.parts)) part.fractures = [];
+    this.selfContact = contactEdges(this.nodes, this.beams);
+    this.contactPairs = panelPairs(this.nodes, this.beams);
+    this.pendingTime = 0;
+    this.firstContact = null;
+    this.pulse = null;
+    this.energy = null;
+    this.crashMetrics = {
+      selfContacts: 0, maxPenetrationM: 0, skinPenetrationM: 0,
+      railWorkJ: 0, peakContacts: 0, peakCrushM: 0, peakSectionsM: [],
+      peakFolded: false, pillarLeftM: 0, pillarRightM: 0,
+    };
     this._updateBasis(0.016);
   }
 
@@ -191,6 +207,7 @@ export class SoftBodyCar {
       invMass: 1 / mass,
       radius: opts.radius ?? 0.13,
       partId: opts.partId ?? 'chassis',
+      foldU: 0, foldV: 0,
       zone: opts.zone ?? 'cabin',
       isWheel: !!opts.isWheel,
       wheelIndex: opts.wheelIndex ?? -1,
@@ -238,6 +255,7 @@ export class SoftBodyCar {
       restLen: cfg.restLen ?? dist,
       k,
       d,
+      panelAxis: cfg.type === 'panel' ? panelAxis(a, b) : null,
       type: cfg.type ?? 'frame',
       zone: cfg.zone ?? 'cabin',
       deformThreshold: cfg.deformThreshold ?? 0.08,
@@ -245,6 +263,10 @@ export class SoftBodyCar {
       minLenRatio: cfg.minLenRatio ?? 0.26,
       maxLenRatio: cfg.maxLenRatio ?? 1.45,
       breakThreshold: cfg.breakThreshold ?? 0.45,
+      joint: cfg.joint,
+      releaseM: cfg.releaseM,
+      overload: 0,
+      yieldM: cfg.yieldM,
       broken: false,
       stress: 0,
       deformRatio: 0,
@@ -275,7 +297,8 @@ export class SoftBodyCar {
 
   _linkWideSlicePair(sA, sB, cfg) {
     for (let i = 0; i < 6; i++) {
-      this._addBeam(sA[i], sB[i], cfg);
+      const stage = cfg.railStage;
+      this._addBeam(sA[i], sB[i], stage ? { ...cfg, ...stage } : cfg);
     }
     for (const [c0, c1, c2, c3] of [[0, 1, 3, 4], [1, 2, 4, 5]]) {
       this._addBeam(sA[c0], sB[c2], cfg);
@@ -316,6 +339,43 @@ export class SoftBodyCar {
             deformThreshold: (cfg.deformThreshold ?? 0.025) * 0.75,
           });
         }
+      }
+    }
+  }
+
+  // Add intermediate web nodes at the half-width of each front bay.
+  // Transfer mass from the adjacent nodes to preserve both mass and CG.
+  _refineFront() {
+    const web = { type: 'web', zone: 'front', k: 64000, zeta: 0.32,
+      deformThreshold: 0.044, plasticRate: 0.55, breakThreshold: 0.62, minLenRatio: 0.24 };
+    for (const side of ['l', 'r']) {
+      let previous;
+      for (const [level, slice] of ['f0', 'f05', 'f1'].entries()) {
+        const pair = [];
+        for (const row of ['b', 't']) {
+          const a = this.nodeMap.get(slice + '_' + row + side);
+          const b = this.nodeMap.get(slice + '_' + row + 'm');
+          const mass = 4 + level;
+          for (const donor of [a, b]) {
+            donor.mass -= mass / 2;
+            donor.invMass = 1 / donor.mass;
+          }
+          const id = slice + '_web_' + row + side;
+          this._addNode(id, (a.lx+b.lx)/2, (a.ly+b.ly)/2, (a.lz+b.lz)/2,
+            mass, {zone: 'front', radius: 0.115});
+          pair.push(id);
+          for (const end of [a.id, b.id, slice + '_' + (row === 'b' ? 't' : 'b') + side]) {
+            this._addBeam(id, end, web);
+          }
+          if (previous) {
+            const j = row === 'b' ? 0 : 1;
+            this._addBeam(previous[j], id, { ...web, k: 90000 + level * 18000,
+              yieldM: crushStages[level-1].yieldM });
+            this._addBeam(previous[1-j], id, web);
+          }
+        }
+        this._addBeam(pair[0], pair[1], web);
+        previous = pair;
       }
     }
   }
@@ -421,17 +481,18 @@ export class SoftBodyCar {
     };
     const cabinCfg = {
       type: 'cabin', zone: 'cabin',
-      k: 230000, zeta: 0.31, deformThreshold: 0.052, plasticRate: 0.56, minLenRatio: 0.42, breakThreshold: 0.54,
+      k: 425500, zeta: 0.31, deformThreshold: 0.052, plasticRate: 0.56, minLenRatio: 0.42, breakThreshold: 0.54,
     };
     const roofCfg = {
       type: 'cabin', zone: 'cabin',
-      k: 132000, zeta: 0.31, deformThreshold: 0.044, plasticRate: 0.58, minLenRatio: 0.38, breakThreshold: 0.48,
+      k: 244200, zeta: 0.31, deformThreshold: 0.044, plasticRate: 0.58, minLenRatio: 0.38, breakThreshold: 0.48,
     };
     const rearCrumpleCfg = {
       type: 'crumple', zone: 'rear',
       k: 96000, zeta: 0.35, deformThreshold: 0.026, plasticRate: 0.66, minLenRatio: 0.28, breakThreshold: 0.70,
     };
 
+    this._refineFront();
     this._linkWideSlice(sF0, frontStage1Cfg);
     this._linkWideSlice(sF05, frontStage2Cfg);
     this._linkWideSlice(sF1, frontStage3Cfg);
@@ -440,9 +501,9 @@ export class SoftBodyCar {
     this._linkWideSlice(sR0, cabinCfg);
     this._linkWideSlice(sR1, rearCrumpleCfg);
 
-    this._linkWideSlicePair(sF0, sF05, frontStage1Cfg);
-    this._linkWideSlicePair(sF05, sF1, frontStage2Cfg);
-    this._linkWideSlicePair(sF1, sC0, frontStage3Cfg);
+    this._linkWideSlicePair(sF0, sF05, { ...frontStage1Cfg, railStage: crushStages[0] });
+    this._linkWideSlicePair(sF05, sF1, { ...frontStage2Cfg, railStage: crushStages[1] });
+    this._linkWideSlicePair(sF1, sC0, { ...frontStage3Cfg, railStage: crushStages[2] });
     this._linkWideSlicePair(sC0, sC1, cabinCfg);
     this._linkWideSlicePair(sC1, sR0, cabinCfg);
     this._linkWideSlicePair(sR0, sR1, rearCrumpleCfg);
@@ -542,9 +603,9 @@ export class SoftBodyCar {
         partMount: wd.part,
       };
 
-      this._addBeam(wd.id, wd.oppSub, wishboneCfg);
-      this._addBeam(wd.id, wd.aft, wishboneCfg);
-      this._addBeam(wd.id, wd.fwd, { ...wishboneCfg, k: 115000, breakThreshold: 0.26 });
+      const lateralArm = this._addBeam(wd.id, wd.oppSub, wishboneCfg);
+      const rearArm = this._addBeam(wd.id, wd.aft, wishboneCfg);
+      const frontArm = this._addBeam(wd.id, wd.fwd, { ...wishboneCfg, k: 115000, breakThreshold: 0.26 });
       // Store control-arm anchor node refs for 3D mechanical suspension visuals!
       const lowerSubNode = this.nodeMap.get(wd.isFront ? (wd.side > 0 ? 'f1_bl' : 'f1_br') : (wd.side > 0 ? 'r0_bl' : 'r0_br'));
       const aftAnchorNode = this.nodeMap.get(wd.aft);
@@ -559,7 +620,8 @@ export class SoftBodyCar {
         lowerSubNode,
         aftAnchorNode,
         fwdAnchorNode,
-        strut,
+        strut, frontArm, rearArm, lateralArm,
+        rimDent: 0, dentAngle: 0, impactPulse: 0, leakRate: 0, pressure: 1, toe: 0,
         rideStrutLen,
         isFront: wd.isFront,
         side: wd.side,
@@ -643,26 +705,22 @@ export class SoftBodyCar {
       deformThreshold: 0.018, plasticRate: 0.74, minLenRatio: 0.30, breakThreshold: 0.75,
     });
 
-    const hdLatch = {
-      type: 'mount', zone: 'front', k: 22000, zeta: 0.32,
-      deformThreshold: 0.04, plasticRate: 0.45, breakThreshold: 0.16, partMount: 'hood',
-    };
-    const hdHinge = {
-      type: 'mount', zone: 'front', k: 30000, zeta: 0.32,
-      deformThreshold: 0.06, plasticRate: 0.45, breakThreshold: 0.30, partMount: 'hood',
-    };
+    const hdLatch = { type: 'mount', zone: 'front', partMount: 'hood',
+      joint: 'latch', k: 95000, zeta: 0.48, releaseM: 0.045 };
+    const hdHinge = { ...hdLatch, joint: 'hinge', k: 185000, releaseM: 0.085 };
+    const hdBrace = { type: 'mount', zone: 'front', partMount: 'hood',
+      k: 24000, zeta: 0.32, deformThreshold: 0.04, breakThreshold: 0.18 };
     this._addBeam('hd_0_0', 'f0_tr', hdLatch);
     this._addBeam('hd_0_1', 'f0_tm', hdLatch);
     this._addBeam('hd_0_2', 'f0_tl', hdLatch);
-    this._addBeam('hd_0_0', 'f05_tr', hdLatch);
-    this._addBeam('hd_0_2', 'f05_tl', hdLatch);
-    this._addBeam('hd_1_0', 'f1_tr', { ...hdLatch, k: 14000, breakThreshold: 0.14 });
-    this._addBeam('hd_1_2', 'f1_tl', { ...hdLatch, k: 14000, breakThreshold: 0.14 });
+    this._addBeam('hd_0_0', 'f05_tr', hdBrace);
+    this._addBeam('hd_0_2', 'f05_tl', hdBrace);
+    this._addBeam('hd_1_0', 'f1_tr', hdBrace);
+    this._addBeam('hd_1_2', 'f1_tl', hdBrace);
     this._addBeam('hd_2_0', 'c0_mr', hdHinge);
-    this._addBeam('hd_2_1', 'c0_mm', hdHinge);
     this._addBeam('hd_2_2', 'c0_ml', hdHinge);
-    this._addBeam('hd_2_0', 'f1_tr', hdHinge);
-    this._addBeam('hd_2_2', 'f1_tl', hdHinge);
+    this._addBeam('hd_2_0', 'f1_tr', hdBrace);
+    this._addBeam('hd_2_2', 'f1_tl', hdBrace);
 
     // 3) Sculpted Front Doors L & R (3 x 2 physical node grids = 6 nodes each)
     for (const sideCfg of [
@@ -686,14 +744,13 @@ export class SoftBodyCar {
         deformThreshold: 0.022, plasticRate: 0.68, minLenRatio: 0.32, breakThreshold: 0.72,
       });
 
-      const dHinge = { type: 'mount', zone: 'cabin', k: 38000, zeta: 0.32, deformThreshold: 0.06, breakThreshold: 0.34, partMount: sideCfg.key };
-      const dLatch = { type: 'mount', zone: 'cabin', k: 30000, zeta: 0.32, deformThreshold: 0.05, breakThreshold: 0.28, partMount: sideCfg.key };
+      const dHinge = { type: 'mount', zone: 'cabin', k: 210000, zeta: 0.46,
+        joint: 'hinge', releaseM: 0.075, partMount: sideCfg.key };
+      const dLatch = { ...dHinge, k: 160000, joint: 'latch', releaseM: 0.055 };
       this._addBeam(dGrid[0][0], sideCfg.aB, dHinge);
       this._addBeam(dGrid[1][0], sideCfg.aM, dHinge);
-      this._addBeam(dGrid[0][0], sideCfg.aM, dHinge);
       this._addBeam(dGrid[0][2], sideCfg.bB, dLatch);
       this._addBeam(dGrid[1][2], sideCfg.bM, dLatch);
-      this._addBeam(dGrid[1][2], sideCfg.bB, dLatch);
     }
 
     // 4) M-Sport Rear Bumper & Diffuser (3 x 2 physical node grid = 6 nodes)
@@ -737,30 +794,32 @@ export class SoftBodyCar {
       n.vz = fz * v;
     }
     this.prevCabinVel = { x: fx * v, y: 0, z: fz * v };
+    this.basis.vel = { ...this.prevCabinVel };
     this.speedMs = v;
     this.speedKmh = speedKmh;
   }
 
   step(frameDt, world) {
-    const clampedDt = Math.min(frameDt, 0.033);
-    if (clampedDt <= 0) return;
+    if (!(frameDt > 0)) return;
+    this.energy ??= new Energy(this);
+    this.pendingTime += Math.min(frameDt, 0.1);
+    while (this.pendingTime + 1e-12 >= TICK) {
+      this.pendingTime -= TICK;
+      this._tick(TICK, world);
+    }
+  }
 
-    this.elapsedTime += clampedDt;
-
+  _tick(clampedDt, world) {
     let throttle = this.throttle;
     let brake = this.brake;
     if (this.cruiseTargetSpeed !== null && this.engineAlive && !this.majorCrashDetected) {
       const err = this.cruiseTargetSpeed - this.speedMs;
-      if (err > 0.3) {
-        throttle = clamp(err * 0.65, 0.2, 1.0);
-        brake = 0;
-      } else if (err < -0.5) {
-        throttle = 0;
-        brake = clamp(-err * 0.35, 0.1, 0.8);
-      } else {
-        throttle = 0.22;
-        brake = 0;
-      }
+      // Balance the same rolling resistance and drag used in the tire model.
+      const speed = this.cruiseTargetSpeed;
+      const roadLoad = 4 * Math.min(speed * 90, 85) + 0.5 * 1.225 * 0.25 * 2.22 * speed ** 2;
+      const traction = 9400 * clamp(1 - speed / 68, 0.22, 1);
+      throttle = clamp(roadLoad / traction + err * 0.65, 0, 1);
+      brake = clamp((-err - 0.1) * 0.35, 0, 0.8);
     }
 
     const speedFactor = clamp(this.speedKmh / 120, 0, 1);
@@ -788,7 +847,7 @@ export class SoftBodyCar {
       }
     }
 
-    const substeps = Math.max(8, Math.round(clampedDt * 960));
+    const substeps = 4;
     const dt = clampedDt / substeps;
 
     this.absActive = false;
@@ -796,21 +855,55 @@ export class SoftBodyCar {
     this.aquaplaningActive = false;
 
     for (let s = 0; s < substeps; s++) {
+      this.elapsedTime += dt;
       this._substep(dt, world, throttle, brake);
     }
 
     this._updateBasis(clampedDt);
     this._updateTelemetry(clampedDt, throttle);
     this._updatePartStates();
+    const m = this.crashMetrics;
+    const f = this.basis.forward;
+    const n = this.nodeMap;
+    m.pillarLeftM = shortening(n.get('c0_ml'), n.get('c1_ml'), f);
+    m.pillarRightM = shortening(n.get('c0_mr'), n.get('c1_mr'), f);
+    if (this.firstContact || this.majorCrashDetected) {
+      const left = shortening(n.get('f0_bl'), n.get('c0_bl'), f);
+      const right = shortening(n.get('f0_br'), n.get('c0_br'), f);
+      if (Math.max(left, right) > m.peakCrushM) {
+        m.peakCrushM = Math.max(left, right);
+        m.peakTime = this.elapsedTime;
+        m.peakYaw = Math.atan2(f.x, f.z);
+        m.peakSide = left >= right ? 'L' : 'R';
+        // Retain the signed projections at the same instant as the total.
+        // A folded section can reverse in projection even with intact beams.
+        const side = left >= right ? '_bl' : '_br';
+        let a = n.get('f0' + side);
+        m.peakFolded = false;
+        for (const [i, slice] of ['f05', 'f1', 'c0'].entries()) {
+          const b = n.get(slice + side);
+          const loss = shortening(a, b, f);
+          m.peakSectionsM[i] = loss;
+          if (loss > a.lz - b.lz) m.peakFolded = true;
+          a = b;
+        }
+      }
+    }
   }
 
   _substep(dt, world, throttle, brake) {
     const nodes = this.nodes;
     const beams = this.beams;
     const nCount = nodes.length;
+    const energy = this.energy;
 
     for (let i = 0; i < nCount; i++) {
       const n = nodes[i];
+      if (!this.pulse) {
+        n.preX = n.vx; n.preY = n.vy; n.preZ = n.vz;
+      }
+      n.dampX = n.dampY = n.dampZ = 0;
+      n.dragX = n.dragZ = 0;
       n.fx = 0;
       n.fy = -n.mass * GRAVITY;
       n.fz = 0;
@@ -827,12 +920,12 @@ export class SoftBodyCar {
       const dvx = this.basis.vel.x * invV;
       const dvz = this.basis.vel.z * invV;
       for (let i = 0; i < 18; i++) {
-        nodes[i].fx -= dvx * dragPerNode;
-        nodes[i].fz -= dvz * dragPerNode;
+        nodes[i].fx = nodes[i].dragX = -dvx * dragPerNode;
+        nodes[i].fz = nodes[i].dragZ = -dvz * dragPerNode;
       }
     }
 
-    const damageEnabled = this.elapsedTime > 0.25;
+    const damageEnabled = this.elapsedTime > 0.25 || !!this.firstContact;
 
     for (let i = 0; i < beams.length; i++) {
       const bm = beams[i];
@@ -840,17 +933,40 @@ export class SoftBodyCar {
 
       const a = nodes[bm.a];
       const b = nodes[bm.b];
+      if (bm.joint) {
+        applyJoint(bm, a, b, this.basis, dt, damageEnabled);
+        if (bm.broken) energy.fracture += beamEnergy(this, bm);
+        else {
+          const x = bm.d*(b.vx-a.vx), y = bm.d*(b.vy-a.vy), z = bm.d*(b.vz-a.vz);
+          a.dampX += x; a.dampY += y; a.dampZ += z;
+          b.dampX -= x; b.dampY -= y; b.dampZ -= z;
+        }
+        continue;
+      }
       const dx = b.x - a.x;
       const dy = b.y - a.y;
       const dz = b.z - a.z;
       const dist = Math.hypot(dx, dy, dz);
       if (dist < 1e-5) continue;
 
+      // Compare elastic work over the preceding drift with the actual
+      // stored-energy change. Include beam rotation and strut stop crossings.
+      if (bm.lastLength !== undefined) {
+        const along = (dx*bm.lastX + dy*bm.lastY + dz*bm.lastZ)/bm.lastLength - bm.lastLength;
+        energy.integration += bm.lastForce*along + stored(bm,bm.lastLength) - stored(bm,dist);
+      }
+      bm.lastLength = dist;
+      bm.lastX = dx; bm.lastY = dy; bm.lastZ = dz;
       const invDist = 1 / dist;
       const nx = dx * invDist;
       const ny = dy * invDist;
       const nz = dz * invDist;
 
+      if (bm.yieldM && damageEnabled && dist < bm.restLen) {
+        compressRail(bm, dist, this.crashMetrics);
+        a.damageAccum = Math.max(a.damageAccum, bm.deformRatio);
+        b.damageAccum = Math.max(b.damageAccum, bm.deformRatio);
+      }
       const stretch = dist - bm.restLen;
       const effOrigLen = bm.type === 'mount' ? Math.max(bm.origLen, 0.30) : bm.origLen;
       const strain = Math.abs(stretch) / effOrigLen;
@@ -862,6 +978,7 @@ export class SoftBodyCar {
 
       let kEff = bm.k;
       let dEff = bm.d;
+      if (bm.yieldM && relVel > 0 && bm.deformRatio > 0) dEff *= 1.65;
 
       if (bm.isStrut) {
         if (dist < bm.bumpStopLen) {
@@ -881,24 +998,47 @@ export class SoftBodyCar {
         }
       }
 
-      if (damageEnabled && !bm.isStrut && strain > bm.deformThreshold) {
+      if (damageEnabled && !bm.isStrut && !bm.yieldM && strain > bm.deformThreshold) {
         const excess = strain - bm.deformThreshold;
         const targetRest = bm.restLen + Math.sign(stretch) * excess * bm.origLen * bm.plasticRate * 0.25;
         bm.restLen = clamp(targetRest, bm.origLen * bm.minLenRatio, bm.origLen * bm.maxLenRatio);
         bm.deformRatio = Math.min(1, Math.abs(bm.origLen - bm.restLen) / (bm.origLen * (1 - bm.minLenRatio)));
         if (bm.deformRatio > a.damageAccum) a.damageAccum = bm.deformRatio;
         if (bm.deformRatio > b.damageAccum) b.damageAccum = bm.deformRatio;
+        energy.plastic += 0.5 * bm.k * (stretch * stretch - (dist - bm.restLen)**2);
+        if (bm.panelAxis) recordShortening(bm, a, b);
         dEff *= 1.65;
       }
 
-      const totalStrainFromOrig = Math.abs(dist - bm.origLen) / effOrigLen;
-      if (damageEnabled && (strain > bm.breakThreshold || (bm.type === 'mount' && totalStrainFromOrig > bm.breakThreshold))) {
+      const tensionOnly = bm.yieldM || bm.type === 'mount';
+      const extension = (dist - bm.origLen) / effOrigLen;
+      const failureStrain = bm.type === 'mount' ? Math.max(extension, strain) : strain;
+      // Loss of load path in the panel grid. Shortening of a spanning
+      // member approximates severe folding, not a coupon fracture strain.
+      const plastic = (bm.restLen - bm.origLen) / bm.origLen;
+      const split = bm.type === 'panel' && (plastic > 0.39 || plastic < -0.40);
+      if (damageEnabled && (split || ((!tensionOnly || stretch > 0) && failureStrain > bm.breakThreshold))) {
+        if (bm.type === 'panel') {
+          const part = this.parts[a.partId];
+          const weight = clamp(0.5 + (b.damageAccum - a.damageAccum) * 0.25, 0.25, 0.75);
+          const center = k => a[k] + (b[k] - a[k]) * weight;
+          part.fractures.push({
+            a: bm.a, b: bm.b, x: center('lx'), y: center('ly'), z: center('lz'),
+            dx: (b.lx - a.lx) / bm.origLen, dy: (b.ly - a.ly) / bm.origLen,
+            dz: (b.lz - a.lz) / bm.origLen, time: this.elapsedTime,
+          });
+        }
+        energy.fracture += stored(bm, dist);
         bm.broken = true;
         bm.stress = 1;
         continue;
       }
 
-      const forceMag = clamp(kEff * stretch + dEff * relVel, -650000, 650000);
+      bm.lastForce = kEff * (dist - bm.restLen);
+      const drag = dEff * relVel;
+      a.dampX += nx*drag; a.dampY += ny*drag; a.dampZ += nz*drag;
+      b.dampX -= nx*drag; b.dampY -= ny*drag; b.dampZ -= nz*drag;
+      const forceMag = clamp(kEff * (dist - bm.restLen) + dEff * relVel, -650000, 650000);
       bm.stress = clamp(strain / Math.max(0.05, bm.breakThreshold * 0.75), 0, 1);
 
       const fx = nx * forceMag;
@@ -910,30 +1050,94 @@ export class SoftBodyCar {
     }
 
     // M-Sport anti-roll bars & rigid internal collision guards (V8 engine block vs front core, wheels vs firewall/engine)
+    for (const n of nodes) {
+      n.baseX = n.fx; n.baseY = n.fy; n.baseZ = n.fz;
+    }
     this._applyAntiRollBar(0, 1, 16000);
     this._applyAntiRollBar(2, 3, 12000);
     this._applyInternalRigidCollisions();
+    const contacts = resolvePanels(this.contactPairs);
+    this.crashMetrics.peakContacts = Math.max(this.crashMetrics.peakContacts, contacts);
+    for (const n of nodes) {
+      n.guardX = n.fx - n.baseX;
+      n.guardY = n.fy - n.baseY;
+      n.guardZ = n.fz - n.baseZ;
+    }
     this._applyWheelTireForces(world, throttle, brake, dt);
 
     for (let i = 0; i < nCount; i++) {
       const n = nodes[i];
+      // At rest on a flat road or on the front plane of a rigid box,
+      // an inward normal force is balanced by the static reaction. Do not
+      // repeatedly accelerate a stationary node into the same constraint.
+      const support = n.support;
+      const onWall = support && n.vz === 0 && n.fz > 0 &&
+        Math.abs(n.z + n.radius - support.zMin) < 1e-8 &&
+        n.x >= support.xMin && n.x <= support.xMax && n.y >= support.yMin && n.y <= support.yMax;
+      if (!onWall) n.support = null;
+      n.compacted = !onWall && n.vz === 0 && n.fz > 0 && !!world.honeycomb?.supports(n);
+      if (n.compacted) n.fz = 0;
+      if (n.vy === 0 && n.fy < 0 && Math.abs(n.y - n.radius) < 1e-8 && world.getGroundHeight(n.x, n.z) === 0) {
+        n.fy = 0;
+      }
+      if (onWall) {
+        const impulse = n.fz * n.invMass * dt;
+        if (n.isWheel) {
+          const { forward, up } = this.basis;
+          strikeWheel(this.wheels[n.wheelIndex], impulse, Math.atan2(forward.z, up.z));
+        }
+        // Coulomb friction for sustained contact. The normal reaction
+        // does no work while the front face holds the node at rest.
+        const slip = Math.hypot(n.vx, n.vy);
+        if (slip > 0) {
+          const scale = Math.max(0, 1 - 0.32 * impulse / slip);
+          energy.contact += 0.5 * n.mass * slip**2 * (1 - scale**2);
+          n.vx *= scale;
+          n.vy *= scale;
+        }
+        n.fz = 0;
+      }
+      n.beforeX = n.vx; n.beforeY = n.vy; n.beforeZ = n.vz;
+      n.wallDelta = 0;
       n.vx += n.fx * n.invMass * dt;
       n.vy += n.fy * n.invMass * dt;
       n.vz += n.fz * n.invMass * dt;
 
+      n.limitX = n.vx; n.limitY = n.vy; n.limitZ = n.vz;
       const spd = Math.hypot(n.vx, n.vy, n.vz);
       if (spd > 68) {
         const sc = 68 / spd;
         n.vx *= sc; n.vy *= sc; n.vz *= sc;
       }
 
+      n.freeX = n.vx; n.freeY = n.vy; n.freeZ = n.vz;
+    }
+    resolveEdges(this.selfContact, dt, this.crashMetrics);
+    for (let i = 0; i < nCount; i++) {
+      const n = nodes[i];
+      // Use one midpoint velocity for the simultaneous force and contact
+      // impulses. Otherwise the intermediate free velocity of a pinned
+      // node counts as both damping and spurious integration work.
+      const mx = (n.beforeX+n.vx)/2, my = (n.beforeY+n.vy)/2, mz = (n.beforeZ+n.vz)/2;
+      energy.damping -= dt * (n.dampX*mx + n.dampY*my + n.dampZ*mz);
+      energy.guards -= dt * (n.guardX*mx + n.guardY*my + n.guardZ*mz);
+      energy.external += dt * ((n.dragX + n.fx - n.baseX - n.guardX) * mx
+        + (n.dragZ + n.fz - n.baseZ - n.guardZ) * mz);
+      energy.limit += n.mass*((n.limitX-n.freeX)*mx + (n.limitY-n.freeY)*my + (n.limitZ-n.freeZ)*mz);
+      energy.selfContact -= n.mass*((n.vx-n.freeX)*mx + (n.vy-n.freeY)*my + (n.vz-n.freeZ-n.wallDelta)*mz);
+      energy.contact -= n.mass*n.wallDelta*mz;
       n.x += n.vx * dt;
       n.y += n.vy * dt;
       n.z += n.vz * dt;
 
+      // Symplectic Euler drifts with the kicked velocity, not the midpoint.
+      energy.integration += dt * ((n.vx-mx)*(n.baseX-n.dragX-n.dampX)
+        + (n.vy-my)*(n.baseY-n.dampY) + (n.vz-mz)*(n.baseZ-n.dragZ-n.dampZ));
+      const rawX = n.x, rawY = n.y, rawZ = n.z;
       const groundH = world.getGroundHeight(n.x, n.z);
       const minY = groundH + n.radius;
-      if (n.y < minY) {
+      if (n.y <= minY) {
+        const beforeGround = kinetic(n);
         const pen = minY - n.y;
         const slope = world.getGroundNormal(n.x, n.z);
         n.x += slope.x * pen;
@@ -943,7 +1147,8 @@ export class SoftBodyCar {
         const vn = n.vx * slope.x + n.vy * slope.y + n.vz * slope.z;
         if (vn < 0) {
           const impactSpd = -vn;
-          const restitution = n.isWheel ? 0.12 : 0.06;
+          if (n.isWheel && impactSpd > 3) strikeWheel(this.wheels[n.wheelIndex], impactSpd, Math.PI);
+          const restitution = impactSpd < 1 ? 0 : (n.isWheel ? 0.12 : 0.06);
           n.vx -= (1 + restitution) * vn * slope.x;
           n.vy -= (1 + restitution) * vn * slope.y;
           n.vz -= (1 + restitution) * vn * slope.z;
@@ -972,13 +1177,30 @@ export class SoftBodyCar {
             }
           }
         }
+        energy.ground += beforeGround - kinetic(n);
         n.groundContact = true;
       }
 
-      const hit = world.resolveNodeCollision(n);
+      const preX = n.vx, preY = n.vy, preZ = n.vz;
+      const hit = world.resolveNodeCollision(n, dt);
+      n.blockedFront = !!n.support || n.compacted || hit?.kind === 'honeycomb';
       if (hit) {
         const impactSpd = hit.impactSpeed;
+        const loss = 0.5 * n.mass * (preX**2 + preY**2 + preZ**2) - kinetic(n);
+        energy.contact += loss - (hit.crushJ ?? 0);
+        energy.barrier += hit.crushJ ?? 0;
+        if (world.honeycomb) energy.stroke = world.honeycomb.maxStroke;
+        if (n.isWheel) {
+          const f = this.basis.forward, u = this.basis.up;
+          const x = hit.x - n.x, y = hit.y - n.y, z = hit.z - n.z;
+          const angle = Math.atan2(x*f.x + y*f.y + z*f.z, x*u.x + y*u.y + z*u.z);
+          strikeWheel(this.wheels[n.wheelIndex], Math.hypot(n.vx-preX, n.vy-preY, n.vz-preZ), angle);
+        }
         if (impactSpd > 2.2) {
+          if (!this.majorCrashDetected && (!this.firstContact || this.elapsedTime - this.firstContact.time > 0.2)) {
+            this.cruiseTargetSpeed = null;
+            this.firstContact = { time: this.elapsedTime, speedKmh: this.speedKmh, kind: hit.kind };
+          }
           n.contactIntensity = Math.min(1, impactSpd / 20);
           n.scrapeAccum = Math.min(1, n.scrapeAccum + clamp(impactSpd / 24, 0.08, 0.65));
           if (impactSpd > 3.5 && this.impactEvents.length < 24) {
@@ -991,6 +1213,15 @@ export class SoftBodyCar {
           }
         }
       }
+      // Work from projecting penetrations out of obstacles while loaded
+      // springs remain strained. Keep this numerical term separate.
+      energy.projection += (n.x-rawX)*(n.baseX-n.dragX-n.dampX)
+        + (n.y-rawY)*(n.baseY-n.dampY) + (n.z-rawZ)*(n.baseZ-n.dragZ-n.dampZ);
+    }
+    correctEdges(this.selfContact, energy);
+    if (this.firstContact) {
+      if (!this.pulse) this.pulse = new CrashPulse(this);
+      this.pulse.sample();
     }
   }
 
@@ -1046,7 +1277,7 @@ export class SoftBodyCar {
         const nL = Math.hypot(nx, ny, nz) || 1;
         const push = Math.min(120000, pen * 260000);
         hn.fx += (nx / nL) * push; hn.fy += (ny / nL) * push; hn.fz += (nz / nL) * push;
-        engTop.fx -= (nx / nL) * push * 0.25; engTop.fy -= (ny / nL) * push * 0.25; engTop.fz -= (nz / nL) * push * 0.25;
+        engTop.fx -= (nx / nL) * push; engTop.fy -= (ny / nL) * push; engTop.fz -= (nz / nL) * push;
       }
     }
 
@@ -1071,8 +1302,8 @@ export class SoftBodyCar {
 
     // 4. Prevent wheels from clipping inward into the rigid V8 block or backward through the firewall/A-pillar/door!
     const wheelGuards = [
-      { w: this.wheels[0], blockers: [engFL, this.nodeMap.get('c0_bl'), this.nodeMap.get('c0_ml'), this.nodeMap.get('f1_bm')], minD: 0.62 },
-      { w: this.wheels[1], blockers: [engFR, this.nodeMap.get('c0_br'), this.nodeMap.get('c0_mr'), this.nodeMap.get('f1_bm')], minD: 0.62 },
+      { w: this.wheels[0], blockers: [engFL, engRL, this.nodeMap.get('c0_bl'), this.nodeMap.get('c0_ml'), this.nodeMap.get('f1_bm')], minD: 0.62 },
+      { w: this.wheels[1], blockers: [engFR, engRR, this.nodeMap.get('c0_br'), this.nodeMap.get('c0_mr'), this.nodeMap.get('f1_bm')], minD: 0.62 },
       { w: this.wheels[2], blockers: [this.nodeMap.get('c1_bl'), this.nodeMap.get('r0_bm')], minD: 0.54 },
       { w: this.wheels[3], blockers: [this.nodeMap.get('c1_br'), this.nodeMap.get('r0_bm')], minD: 0.54 },
     ];
@@ -1168,7 +1399,7 @@ export class SoftBodyCar {
       }
 
       const relStrutVy = w.towerNode.vy - wn.vy;
-      const normalLoad = clamp(compMeters * w.strut.k - relStrutVy * w.strut.d * 0.45, 400, 14000);
+      const normalLoad = w.strut.broken ? wn.mass * GRAVITY : clamp(compMeters * w.strut.k - relStrutVy * w.strut.d * 0.45, 400, 14000);
       w.normalLoad = normalLoad;
 
       const surf = world.getSurfaceAt(wn.x, wn.z);
@@ -1204,9 +1435,9 @@ export class SoftBodyCar {
       let wheelSteer = 0;
       if (w.isFront) {
         const ack = (w.side * this.steerAngle > 0) ? 1.07 : 0.94;
-        wheelSteer = this.steerAngle * ack + w.camberBend * 0.35;
+        wheelSteer = this.steerAngle * ack + w.toe;
       } else {
-        wheelSteer = w.camberBend * 0.2;
+        wheelSteer = w.toe;
       }
       w.steerAngle = wheelSteer;
 
@@ -1219,13 +1450,14 @@ export class SoftBodyCar {
 
       const vLong = wn.vx * wFwdX + wn.vz * wFwdZ;
       const vLat = wn.vx * wLeftX + wn.vz * wLeftZ;
-      const maxFriction = mu * normalLoad;
+      const maxFriction = mu * normalLoad * (0.46 + 0.54 * w.pressure) * (1 - 0.3 * Math.abs(w.camberBend));
 
       // Classic BMW Rear-Wheel Drive (power goes to rear wheels!)
       let fLongDes = 0;
       if (!w.isFront) fLongDes += driveForceTotal * 0.5;
       fLongDes -= Math.sign(vLong) * Math.min(Math.abs(vLong) * 90, 85 + (surf.type === 'gravel' ? 280 : 0));
 
+      fLongDes -= Math.sign(vLong) * (1 - w.pressure) * Math.min(0.09 * normalLoad, Math.abs(vLong) * 280);
       let wheelLocked = false;
       const brakeShare = w.isFront ? 0.64 : 0.36;
       const brakeCapacity = 17500 * brakeShare;
@@ -1283,11 +1515,11 @@ export class SoftBodyCar {
       let fLong = fLongDes;
       let fLat = fLatDes;
       let slipExcess = 0;
-      if (totalMag > maxFriction && maxFriction > 1) {
+      if (totalMag > maxFriction) {
         const scale = maxFriction / totalMag;
         fLong *= scale;
         fLat *= scale;
-        slipExcess = clamp((totalMag / maxFriction) - 0.85, 0, 1);
+        slipExcess = clamp((totalMag / Math.max(1, maxFriction)) - 0.85, 0, 1);
       }
       if (wheelLocked && Math.abs(vLong) > 2.5) {
         slipExcess = Math.max(slipExcess, 0.9);
@@ -1352,6 +1584,19 @@ export class SoftBodyCar {
     ly = uz * fx - ux * fz;
     lz = ux * fy - uy * fx;
 
+    // The rear reference crossmember sits 20 mm higher at rest.
+    // Undo that rake so an undeformed car has zero pitch and zero intrusion.
+    const refZ = c0l.lz - r0l.lz, refY = c0l.ly - r0l.ly;
+    const refLength = Math.hypot(refZ, refY);
+    const cos = refZ / refLength, sin = refY / refLength;
+    const forwardX = cos * fx - sin * ux;
+    const forwardY = cos * fy - sin * uy;
+    const forwardZ = cos * fz - sin * uz;
+    ux = sin * fx + cos * ux;
+    uy = sin * fy + cos * uy;
+    uz = sin * fz + cos * uz;
+    fx = forwardX; fy = forwardY; fz = forwardZ;
+
     const vx = (c0l.vx + c0r.vx + c1l.vx + c1r.vx) * 0.25;
     const vy = (c0l.vy + c0r.vy + c1l.vy + c1r.vy) * 0.25;
     const vz = (c0l.vz + c0r.vz + c1l.vz + c1r.vz) * 0.25;
@@ -1386,7 +1631,7 @@ export class SoftBodyCar {
     const az = (v.z - this.prevCabinVel.z) / Math.max(0.004, dt);
     this.prevCabinVel = { x: v.x, y: v.y, z: v.z };
 
-    if (this.elapsedTime > 0.25) {
+    if (this.elapsedTime > 0.25 || this.firstContact) {
       const rawG = Math.hypot(ax, ay, az) / GRAVITY;
       const alpha = clamp(dt * 18, 0, 1);
       this.filteredAccel.x += (ax - this.filteredAccel.x) * alpha;
@@ -1397,13 +1642,14 @@ export class SoftBodyCar {
       this.latG = (this.filteredAccel.x * this.basis.left.x + this.filteredAccel.z * this.basis.left.z) / GRAVITY;
       this.liveG = Math.hypot(this.longG, this.latG);
 
-      if (rawG > this.peakG && rawG < 180) {
+      if (rawG > this.peakG) {
         this.peakG = rawG;
       }
 
       if (!this.majorCrashDetected && rawG > 7.5 && prevSpdKmh > 18) {
         this.majorCrashDetected = true;
-        this.majorCrashSpeedKmh = Math.max(prevSpdKmh, this.speedKmh);
+        this.majorCrashSpeedKmh = this.firstContact && this.elapsedTime - this.firstContact.time <= 0.2
+          ? this.firstContact.speedKmh : prevSpdKmh;
         this.majorCrashTime = this.elapsedTime;
         this.cruiseTargetSpeed = null;
       }
@@ -1438,14 +1684,19 @@ export class SoftBodyCar {
       const total = part.mountBeams.length;
       if (total === 0) continue;
       let broken = 0;
+      let hasJoints = false, retained = false;
       let maxDeform = 0;
       for (const bm of part.mountBeams) {
+        if (bm.joint) {
+          hasJoints = true;
+          if (!bm.broken) retained = true;
+        }
         if (bm.broken) broken++;
         if (bm.deformRatio > maxDeform) maxDeform = bm.deformRatio;
       }
       part.damage = Math.max(maxDeform, broken / total);
 
-      const detachRatio = key.startsWith('wheel') ? 0.5 : 0.62;
+      const detachRatio = key.startsWith('wheel') ? 0.75 : 0.62;
       // Rear bumper ONLY detaches if the rear zone actually suffered direct contact or structural deformation (never from frontal deceleration inertia!)
       let allowDetach = true;
       if (key === 'rearBumper') {
@@ -1453,9 +1704,12 @@ export class SoftBodyCar {
         for (const nIdx of part.nodeIds) rearContact = Math.max(rearContact, this.nodes[nIdx].scrapeAccum);
         allowDetach = rearContact > 0.05 || this.getZoneIntegrity('rear') < 0.78;
       }
-      if (!part.detached && allowDetach && broken / total >= detachRatio) {
+      if (!part.detached && allowDetach && (hasJoints ? !retained : broken / total >= detachRatio)) {
         part.detached = true;
-        for (const bm of part.mountBeams) bm.broken = true;
+        for (const bm of part.mountBeams) {
+          if (!bm.broken) this.energy.fracture += beamEnergy(this, bm);
+          bm.broken = true;
+        }
         if (key.startsWith('wheel')) {
           const wObj = this.wheels.find(w => w.partId === key);
           if (wObj) wObj.detached = true;
@@ -1464,13 +1718,7 @@ export class SoftBodyCar {
     }
 
     for (const w of this.wheels) {
-      const part = this.parts[w.partId];
-      if (!w.detached && part) {
-        w.camberBend = part.damage * (w.side);
-        if (!w.deflated && part.damage > 0.48) {
-          w.deflated = true;
-        }
-      }
+      updateWheel(w, TICK);
     }
 
     const frontInt = this.getZoneIntegrity('front');

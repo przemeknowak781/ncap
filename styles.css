@@ -935,3 +935,23 @@ kbd {
   font-size: 10px;
   color: #94a3b8;
 }
+
+.report-card { max-height: 92vh; overflow-y: auto; }
+.energy-report {
+  grid-column: 1 / -1;
+  background: #0c1625;
+  padding: 11px 14px;
+  border-radius: 9px;
+  font-size: 13px;
+}
+.energy-report summary { cursor: pointer; font-weight: 600; }
+.energy-report strong { color: #7dd3fc; margin-left: 12px; }
+.energy-report div {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 5px 12px;
+  padding: 12px 0;
+  font-size: 12px;
+}
+.energy-report b { font-family: var(--font-mono); text-align: right; }
+.energy-report small { color: #afc0d7; }

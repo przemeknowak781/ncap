@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RGBELoader } from '../../vendor/jsm/loaders/RGBELoader.js';
-import { createWetReflector } from '../world/WetReflector.js?v=22';
+import { BAY_PROBE } from '../renderLayers.js';
+import { createWetReflector } from '../world/WetReflector.js?v=24';
 
 // KINETIC IMPACT — AAA Automotive Realism Benchmark, LookDev Lab & 5-Crash Cinematic Video Showcase
 // Features:
@@ -16,7 +17,7 @@ export const SHOWCASE_HDRIS = {
     label: 'Dzień (HDRI)',
     file: './assets/env/sky_day.hdr',
     fogColor: 0xb6cde3,
-    fogDensity: 0.0012,
+    fogDensity: 0.0019,
     bgBlur: 0.008,
     bgIntensity: 0.96,
     exposure: 1.04,
@@ -146,7 +147,7 @@ export const SHOWCASE_CAMERAS = {
 export const CRASH_REEL_SCENES = [
   {
     id: 'frontal90',
-    title: 'KOLIZJA 1/5 · Czołowe Euro NCAP 90 km/h',
+    title: 'KOLIZJA 1/5 · Sztywna bariera · 90 km/h',
     subtitle: 'Dzień HDRI · Pełna bariera betonowa · Strefa zgniotu + V8 + wyciek chłodnicy',
     hdri: 'day',
     duration: 5.8,
@@ -188,7 +189,7 @@ export const CRASH_REEL_SCENES = [
   },
   {
     id: 'offset85',
-    title: 'KOLIZJA 2/5 · 40% Frontal Offset 85 km/h',
+    title: 'KOLIZJA 2/5 · 40% · Honeycomb 85 km/h',
     subtitle: 'Złota Godzina HDRI · Asymetryczne uderzenie lewą stroną · Rotacja nadwozia',
     hdri: 'sunset',
     duration: 5.8,
@@ -199,7 +200,8 @@ export const CRASH_REEL_SCENES = [
       world.clearScenario();
       world.addRoadMarkings(0, -15, 38, 11, true);
       world.addSurfaceZone(-6.2, -1.1, -2, 28, 'water', 0.48, 'MOKRA NAWIERZCHNIA', 0x0ea5e9);
-      world.addConcreteBarrier(1.42, 24.0, 2.7, 2.2, 2.4, true, 'wall');
+      world.addConcreteBarrier(1.35 + 0.1 * 1.84, 24.54, 2.7, 2.2, 2.4, true, 'wall');
+      world.addHoneycomb(0.1 * 1.84, 23.34);
       world.addSignboard(-2.8, 22.5, 'OFFSET 40%', '#7c2d12', '#fef3c7', '#f97316');
       car.reset({ x: 0, y: 0.03, z: 0 }, 0);
       car.setInitialVelocity(85);
@@ -418,6 +420,8 @@ export class ShowcaseMode {
     this.active = false;
     this.panelHidden = false;
     this.hdriCache = new Map();
+    this.bayProbe = null;
+    this.probeEnvironment = null;
     this.rgbeLoader = new RGBELoader();
 
     this.accentLights = [];
@@ -431,7 +435,7 @@ export class ShowcaseMode {
       autoOrbit: true,
       wetness: 0.78,
       exposure: 0.96,
-      bloomStrength: 0.28,
+      bloomStrength: 0.16,
       bloomThreshold: 2.15,
       envIntensity: 1.0,
       fx: {
@@ -514,6 +518,52 @@ export class ShowcaseMode {
     l3.position.set(0.4, 6.2, 2.5);
     this.accentLights.push(l1, l2, l3);
     for (const l of this.accentLights) this.scene.add(l);
+  }
+
+  // Only the stationary bay has a fixed reflection origin. Render the track,
+  // pavilion and barriers once per lighting change, without the car or water.
+  _updateBayReflection() {
+    const paint = this.visuals.paintMaterial;
+    const env = this.scene.environment;
+    if (!paint || !env || this.probeEnvironment === env) return;
+    for (const textures of [this.world.asphaltPbr, this.world.concretePbr]) {
+      if (!textures.map.image || !textures.normalMap.image || !textures.roughnessMap.image) return;
+    }
+
+    if (!this.bayProbe) {
+      const target = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType });
+      this.bayProbe = new THREE.CubeCamera(0.1, 650, target);
+      this.bayProbe.position.set(0, 0.94, 0);
+      this.bayProbe.layers.set(BAY_PROBE);
+      const enableProbe = obj => obj.layers.enable(BAY_PROBE);
+      this.world.scenery.traverse(enableProbe);
+      for (const light of [this.sunLight, this.hemiLight, ...this.accentLights]) enableProbe(light);
+    }
+    this.world.worldGroup.traverse(obj => obj.layers.enable(BAY_PROBE));
+    const intensity = this.scene.environmentIntensity;
+    try {
+      this.scene.environmentIntensity = 1;
+      this.bayProbe.update(this.renderer, this.scene);
+    } finally {
+      this.scene.environmentIntensity = intensity;
+    }
+    this.probeEnvironment = env;
+    for (const mat of [paint, ...this.visuals.glazing.map(g => g.mat)]) {
+      mat.envMap = this.bayProbe.renderTarget.texture;
+      mat.needsUpdate = true;
+    }
+  }
+
+  _releaseBayReflection() {
+    if (!this.bayProbe) return;
+    const paint = this.visuals.paintMaterial;
+    for (const mat of [paint, ...this.visuals.glazing.map(g => g.mat)]) {
+      mat.envMap = null;
+      mat.needsUpdate = true;
+    }
+    this.bayProbe.renderTarget.dispose();
+    this.bayProbe = null;
+    this.probeEnvironment = null;
   }
 
   _preloadDefaultDayHdri() {
@@ -619,6 +669,7 @@ export class ShowcaseMode {
     if (!this.active) return;
     this.stopCrashReel();
     this.active = false;
+    this._releaseBayReflection();
     this._clearShowcaseStage();
     for (const l of this.accentLights) l.intensity = 0;
 
@@ -629,7 +680,7 @@ export class ShowcaseMode {
       fx: null,
     });
     this.visuals.setEnvMapScale(1.0);
-    this.bloomPass.strength = 0.28;
+    this.bloomPass.strength = 0.16;
     this.bloomPass.threshold = 2.15;
     this.impactChroma = 0;
     this.loadHDRI('day', true);
@@ -762,7 +813,7 @@ export class ShowcaseMode {
       this.state.fx.steam = false;
       this.state.fx.debrisPuddle = false;
     } else {
-      const speed = preset === 'crash50' ? 54 : 92;
+      const speed = preset === 'crash50' ? 50 : 90;
       const wallZ = preset === 'crash50' ? 8.2 : 11.4;
       const frames = preset === 'crash50' ? 82 : 96;
 
@@ -771,7 +822,7 @@ export class ShowcaseMode {
       this.world.addConcreteBarrier(0, wallZ, 10.0, 2.6, 2.4, true, 'wall');
       this.car.reset({ x: 0, y: 0.03, z: 0 }, 0);
       this.car.setInitialVelocity(speed);
-      this.car.cruiseTargetSpeed = speed / 3.6;
+      // Short unpowered run-up. Record the actual speed at first contact.
 
       for (let f = 0; f < frames; f++) {
         this.car.impactEvents.length = 0;
@@ -813,6 +864,7 @@ export class ShowcaseMode {
     const shouldRecord = !!opts.record;
     this.onReelCompleteCallback = opts.onComplete || null;
     this.preloadAllHDRIs();
+    this._releaseBayReflection();
     this.reelRunning = true;
     this.reelSceneIdx = 0;
     this.reelSceneTime = 0;
@@ -1181,6 +1233,7 @@ export class ShowcaseMode {
     const cfg = SHOWCASE_HDRIS[this.state.hdri] || SHOWCASE_HDRIS.day;
     this.sunLight.position.set(b.x + cfg.sunPos[0], cfg.sunPos[1], b.z + cfg.sunPos[2]);
     this.sunLight.target.position.set(b.x, 0, b.z);
+    this._updateBayReflection();
   }
 
   _finishCrashReel() {

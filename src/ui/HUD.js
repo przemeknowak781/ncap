@@ -163,7 +163,8 @@ export class HUD {
   }
 
   updateOffsetToggle(offsetMode) {
-    this.el.toggleOffset.textContent = offsetMode ? 'Bariera: 40% Offset' : 'Bariera: 100% Czoło';
+    this.el.toggleOffset.title = 'Zmień barierę. Dostępne są dwie sztywne oraz podatna z aluminiowym wkładem.';
+    this.el.toggleOffset.textContent = ['100% · sztywna ↻', '40% · sztywna ↻', '40% · honeycomb ↻'][Number(offsetMode)];
     this.el.toggleOffset.className = `assist-btn ${offsetMode ? 'warn' : 'on'}`;
   }
 
@@ -369,34 +370,19 @@ export class HUD {
   }
 
   showCrashReport(car, scenarioId, onCompareClick) {
-    const spd = Math.round(car.majorCrashSpeedKmh);
-    const ek = Math.round((0.5 * car.totalMass * Math.pow(spd / 3.6, 2)) / 1000);
-    const dropM = car.getEquivalentDropMeters(spd);
+    const speed = car.majorCrashSpeedKmh;
+    const spd = Number(speed.toFixed(1));
+    const ek = Math.round(0.5 * car.totalMass * (speed / 3.6) ** 2 / 1000);
+    const dropM = car.getEquivalentDropMeters(speed);
     const peakG = car.peakG;
-    const cabinPct = Math.round(car.getZoneIntegrity('cabin') * 100);
-    const frontPct = Math.round(car.getZoneIntegrity('front') * 100);
-    const intrusionPct = 100 - cabinPct;
-
-    // Severity estimation based on real biomechanics (peak cabin G + cabin intrusion)
-    let sevClass = 'safe';
-    let sevText = 'BEZPIECZNE';
-    let injuryText = 'Niskie ryzyko obrażeń — strefa zgniotu skutecznie pochłonęła energię.';
-    if (peakG > 52 || intrusionPct > 24 || spd >= 85) {
-      sevClass = 'critical';
-      sevText = 'KRYTYCZNE / ZAGROŻENIE ŻYCIA';
-      injuryText = 'Klatka bezpieczeństwa uległa deformacji, a przeciążenie przekroczyło bezpieczny próg dla ludzkiego organizmu. Przy tej prędkości strefa zgniotu nie jest w stanie pochłonąć całej energii.';
-    } else if (peakG > 32 || intrusionPct > 10 || spd >= 65) {
-      sevClass = 'severe';
-      sevText = 'CIĘŻKIE OBRAŻENIA';
-      injuryText = 'Bardzo wysokie przeciążenia i poważne uszkodzenie przodu pojazdu. Zapięte pasy i poduszki są krytyczne, jednak ryzyko poważnych urazów pozostaje wysokie.';
-    } else if (peakG > 16 || spd >= 40) {
-      sevClass = 'moderate';
-      sevText = 'UMIARKOWANE';
-      injuryText = 'Przednia strefa zgniotu uległa trwałemu odkształceniu, chroniąc kabinę pasażerską przed wgnieceniem. Wyraźny przykład, jak konstrukcja auta poświęca przód, by ratować kierowcę.';
-    }
+    const { peakCrushM, pillarLeftM, pillarRightM } = car.crashMetrics;
+    const mm = m => Math.round(m * 1000);
+    const loose = Object.values(car.parts).filter(p => p.detached).length;
+    const sevClass = loose ? 'severe' : 'moderate';
+    const sevText = loose ? 'ODERWANE ELEMENTY · ' + loose : 'BEZ ODERWANYCH ELEMENTÓW';
 
     this.el.reportKicker.textContent = 'RAPORT ZDERZENIA · ANALIZA FIZYKI SOFT-BODY';
-    this.el.reportTitle.textContent = `Zderzenie przy ${spd} km/h`;
+    this.el.reportTitle.textContent = `Zderzenie przy ${spd.toLocaleString('pl-PL')} km/h`;
     this.el.reportSeverity.className = `severity-badge ${sevClass}`;
     this.el.reportSeverity.textContent = sevText;
 
@@ -409,25 +395,81 @@ export class HUD {
       <div class="rm-card">
         <div class="rm-label">Szczytowe przeciążenie</div>
         <div class="rm-val">${peakG.toFixed(1)} G</div>
-        <div class="rm-sub">${peakG > 32 ? 'Powyżej granicy urazów' : peakG > 16 ? 'Wysokie obciążenie pasów' : 'W strefie przeżywalności'}</div>
+        <div class="rm-sub">Węzły podłogi · próbki co 4,17 ms</div>
       </div>
       <div class="rm-card">
-        <div class="rm-label">Strefa zgniotu (przód)</div>
-        <div class="rm-val">${100 - frontPct}%</div>
-        <div class="rm-sub">Stopień zgniecenia przodu</div>
+        <div class="rm-label">Maks. zgniot przodu</div>
+        <div class="rm-val">${mm(peakCrushM)} mm</div>
+        <div class="rm-sub">${car.crashMetrics.peakFolded ? 'Uwaga · odwrócona sekcja w rzucie na oś auta' : 'Większe skrócenie z obu stron'}</div>
       </div>
       <div class="rm-card">
-        <div class="rm-label">Naruszenie kabiny</div>
-        <div class="rm-val">${intrusionPct}%</div>
-        <div class="rm-sub">Integralność klatki: ${cabinPct}%</div>
+        <div class="rm-label">Skrócenie otworów drzwi</div>
+        <div class="rm-val">${mm(pillarLeftM)} / ${mm(pillarRightM)} mm</div>
+        <div class="rm-sub">L / P · między słupkami A i B</div>
       </div>
     `;
+
+    if (car.energy) {
+      const e = car.energy.report(car);
+      const kj = v => (v / 1000).toFixed(1).replace('.', ',') + ' kJ';
+      const entries = [
+        ['Ruch na starcie', e.initial], ['Praca napędu, opon i powietrza', e.external],
+        ['Pozostała energia ruchu', e.remaining], ['Zmiana energii potencjalnej', e.gravity],
+        ['Zmiana energii sprężyn', e.elastic], ['Plastyczność belek', e.plastic],
+        ['Tłumienie', e.damping], ['Zerwane połączenia', e.fracture],
+        ['Wkład bariery', e.barrier], ['Pozostały kontakt z przeszkodą', e.contact],
+        ['Kontakt z podłożem', e.ground], ['Kontakty wewnętrzne i stabilizatory', e.guards],
+        ['Samokolizje i zginanie podłużnic', e.selfContact],
+        ['Korekta położenia przy samokontakcie', e.selfProjection],
+        ['Ogranicznik prędkości', e.limit], ['Korekta położenia', e.projection],
+        ['Krok całkowania', e.integration], ['Nierozliczona różnica', e.residual],
+      ];
+      const label = e.stroke > 0 ? 'Wkład · ' + mm(e.stroke) + ' mm · ' + kj(e.barrier) : 'Zgniot plastyczny · ' + kj(e.plastic);
+      this.el.reportMetrics.insertAdjacentHTML('beforeend', `
+        <details class="energy-report">
+          <summary>Bilans energii od startu <strong>${label}</strong></summary>
+          <div>${entries.map(([key, val]) => `<span>${key}</span><b>${kj(val)}</b>`).join('')}</div>
+          <small>Energia początkowa i praca zewnętrzna zasilają układ. Ujemne straty oznaczają dopływ energii. Korekty numeryczne wynikają z pracy solvera.</small>
+        </details>`);
+    }
+
+    const pulse = car.pulse?.report();
+    if (pulse && pulse.g.length > 1) {
+      const top = Math.max(10, Math.ceil(pulse.peakG / 10) * 10);
+      const points = pulse.g.map((g,i) =>
+        `${i * 480 / 192},${(78 - 68 * g / top).toFixed(2)}`).join(' ');
+      const fmt = n => n.toFixed(1).replace('.', ',');
+      const peak = `${fmt(pulse.peakG)} g po ${fmt(pulse.peakMs)} ms`;
+      this.el.reportMetrics.insertAdjacentHTML('beforeend', `
+        <details class="energy-report">
+          <summary>Opóźnienie wzdłużne <strong>${peak}</strong></summary>
+          <svg viewBox="0 0 480 105" role="img" aria-label="Opóźnienie podłogi kabiny, maksimum ${peak}">
+            <path d="M0 78H480 M120 10V78 M240 10V78 M360 10V78" stroke="#38506a" fill="none"/>
+            <polyline points="${points}" stroke="#fb9461" stroke-width="2" fill="none"/>
+            <g fill="#c9d8e9" font-size="11"><text y="12">${top} g</text><text y="100">0 ms</text>
+              <text x="240" y="100" text-anchor="middle">100 ms</text>
+              <text x="480" y="100" text-anchor="end">200 ms</text></g>
+          </svg>
+          <small>Oś auta przy kontakcie · 960 Hz · filtr 100 Hz · maks. zmiana prędkości ${fmt(pulse.deltaKmh)} km/h.
+          Szczyt powyżej wykresu w karcie przeciążenia uwzględnia wszystkie trzy osie.</small>
+        </details>`);
+    }
 
     // List detached / bent parts
     const partBadges = [];
     for (const p of Object.values(car.parts)) {
       if (p.detached) partBadges.push(`<span class="part-tag detached">${p.label} — ODPADŁO</span>`);
-      else if (p.damage > 0.18) partBadges.push(`<span class="part-tag bent">${p.label} — WYGIĘTE</span>`);
+      else if (p.fractures.length) partBadges.push(`<span class="part-tag bent">${p.label} · pęknięcia (${p.fractures.length})</span>`);
+      else if (p.damage > 0.18 && !car.wheels.some(w => car.parts[w.partId] === p)) partBadges.push(`<span class="part-tag bent">${p.label} — WYGIĘTE</span>`);
+    }
+    for (const w of car.wheels) {
+      const issues = [];
+      if (Math.abs(w.toe) > 0.05 || Math.abs(w.camberBend) > 0.05) issues.push('zmieniona geometria');
+      if (w.deflated) issues.push('utrata ciśnienia');
+      else if (w.leakRate > 0) issues.push('nieszczelność');
+      if (w.rimDent > 0.02) issues.push('zgięta felga');
+      if (w.frontArm.broken || w.rearArm.broken || w.lateralArm.broken) issues.push('zerwany wahacz');
+      if (issues.length) partBadges.push(`<span class="part-tag bent">${car.parts[w.partId].label} · ${issues.join(', ')}</span>`);
     }
     if (car.airbagsDeployed) partBadges.push(`<span class="part-tag bent">Poduszki SRS — WYSTRZELONE</span>`);
     if (car.windshieldShattered) partBadges.push(`<span class="part-tag detached">Szyba czołowa — PĘKNIĘTA</span>`);
@@ -437,20 +479,10 @@ export class HUD {
     if (!car.engineAlive) partBadges.push(`<span class="part-tag detached">Silnik — ZNISZCZONY</span>`);
     this.el.reportParts.innerHTML = partBadges.join('');
 
-    // Educational takeaway tailored to speed & physics
-    let extraTip = '';
-    if (scenarioId === 'crash-compare') {
-      const ratioTo50 = Math.pow(spd / 50, 2).toFixed(2);
-      extraTip = `<br><br><strong>Wniosek dla kierowcy:</strong> Energia zderzenia przy ${spd} km/h to <strong>${ratioTo50}×</strong> energii uderzenia przy 50 km/h. Nawet niewielkie przekroczenie prędkości w mieście dramatycznie zmniejsza szanse na wyjście ze zderzenia bez obrażeń.`;
-    } else if (scenarioId === 'aquaplaning') {
-      extraTip = `<br><br><strong>Wniosek dla kierowcy:</strong> Na stojącej wodzie opona traci kontakt z asfaltem (aquaplaning). ${car.wornTires ? 'Zużyty bieżnik 1.6 mm obniżył próg aquaplaningu do ok. 52 km/h!' : 'Przy zbyt wysokiej prędkości nawet nowa opona nie zdąży odprowadzić wody.'} Jedyną skuteczną reakcją jest zdjęcie nogi z gazu i brak gwałtownych ruchów kierownicą.`;
-    } else if (scenarioId === 'wet-braking') {
-      extraTip = `<br><br><strong>Wniosek dla kierowcy:</strong> Mokry asfalt niemal podwaja drogę hamowania! ${!car.absEnabled ? 'Wyłączony ABS zablokował koła — samochód stracił sterowność i pojechał prosto w przeszkodę.' : 'Z włączonym ABS możesz jednocześnie hamować awaryjnie i ominąć przeszkodę.'}`;
-    } else if (scenarioId === 'moose-test') {
-      extraTip = `<br><br><strong>Wniosek dla kierowcy:</strong> Gwałtowny manewr omijania wywołuje silny wychył nadwozia i przeniesienie masy na zewnętrzne koła. ${!car.espEnabled ? 'Bez ESP tył auta łatwo wpada w niekontrolowany poślizg na śliskim odcinku.' : 'Nawet z ESP fizyki nie da się oszukać — zbyt wysoka prędkość wejścia prowadzi do utraty przyczepności.'}`;
-    }
-
-    this.el.reportInsight.innerHTML = `<strong>Ocena biomechaniczna:</strong> ${injuryText}${extraTip}`;
+    const ratio = (speed / 50) ** 2;
+    const comparison = scenarioId === 'crash-compare'
+      ? ' Energia kinetyczna wynosi ' + ratio.toFixed(2) + '× wartość dla tego auta przy 50 km/h.' : '';
+    this.el.reportInsight.textContent = 'Wyniki dotyczą konstrukcji modelu. Symulacja nie przewiduje obrażeń pasażerów.' + comparison;
 
     // Compare button
     if (scenarioId === 'crash-compare') {

@@ -1,6 +1,8 @@
+import { addBarrierFace } from './BarrierFace.js';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from '../../vendor/jsm/geometries/RoundedBoxGeometry.js';
-import { createWetReflector } from './WetReflector.js?v=22';
+import { addTreeline, weatherAsphalt, scaleConcreteUVs } from './TrackDetail.js';
+import { createWetReflector } from './WetReflector.js?v=24';
 
 // Photorealistic PBR Test Track & Scenario World Builder
 // Uses real CC0 Poly Haven PBR Asphalt (asphalt_02) and Concrete (concrete_floor_02) Diffuse/Normal/Roughness maps,
@@ -98,74 +100,6 @@ function createHazardBarrierTexture() {
   return tex;
 }
 
-function createOdbHoneycombTextures() {
-  const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 256;
-  const ctx = c.getContext('2d');
-  const nc = document.createElement('canvas');
-  nc.width = 512;
-  nc.height = 256;
-  const nctx = nc.getContext('2d');
-
-  // Brushed raw aluminum honeycomb matrix (#cbd5e1)
-  ctx.fillStyle = '#c4cedb';
-  ctx.fillRect(0, 0, 512, 256);
-  nctx.fillStyle = 'rgb(128,128,255)';
-  nctx.fillRect(0, 0, 512, 256);
-
-  // Fine hexagonal aluminum honeycomb cell mesh
-  const dx = 10;
-  const dy = 9;
-  ctx.strokeStyle = '#475569';
-  ctx.lineWidth = 1.4;
-  nctx.strokeStyle = 'rgb(92,92,220)';
-  nctx.lineWidth = 1.8;
-  for (let y = 16; y < 240; y += dy) {
-    const off = (Math.floor(y / dy) % 2) * (dx * 0.5);
-    for (let x = 16 + off; x < 496; x += dx) {
-      ctx.strokeRect(x - 3.5, y - 3.5, 7, 7);
-      nctx.strokeRect(x - 3.5, y - 3.5, 7, 7);
-    }
-  }
-
-  // Outer yellow/black Euro NCAP calibration frame + 4 black/yellow fiducial crash-test targets
-  ctx.strokeStyle = '#eab308';
-  ctx.lineWidth = 14;
-  ctx.strokeRect(7, 7, 498, 242);
-  ctx.strokeStyle = '#111827';
-  ctx.setLineDash([22, 22]);
-  ctx.strokeRect(7, 7, 498, 242);
-  ctx.setLineDash([]);
-
-  const drawFiducial = (fx, fy) => {
-    ctx.beginPath(); ctx.arc(fx, fy, 15, 0, Math.PI * 2);
-    ctx.fillStyle = '#facc15'; ctx.fill();
-    ctx.lineWidth = 2.5; ctx.strokeStyle = '#0f172a'; ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(fx, fy); ctx.arc(fx, fy, 15, 0, Math.PI * 0.5); ctx.closePath();
-    ctx.fillStyle = '#0f172a'; ctx.fill();
-    ctx.beginPath(); ctx.moveTo(fx, fy); ctx.arc(fx, fy, 15, Math.PI, Math.PI * 1.5); ctx.closePath();
-    ctx.fill();
-  };
-  drawFiducial(44, 44);
-  drawFiducial(468, 44);
-  drawFiducial(44, 212);
-  drawFiducial(468, 212);
-
-  // Subtle stencil label on ODB face
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
-  ctx.font = 'bold 20px "SF Mono", monospace';
-  ctx.textAlign = 'center';
-  ctx.fillText('EURO NCAP · ODB AL-HONEYCOMB 650 kPa', 256, 134);
-
-  const map = new THREE.CanvasTexture(c);
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.anisotropy = 8;
-  const normalMap = new THREE.CanvasTexture(nc);
-  normalMap.anisotropy = 8;
-  return { map, normalMap };
-}
-
 function createRollupDoorTexture() {
   const c = document.createElement('canvas');
   c.width = 256;
@@ -194,53 +128,6 @@ function createRollupDoorTexture() {
   ctx.fillStyle = '#d99b08';
   ctx.fillRect(0, 244, 256, 12);
   const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
-  return tex;
-}
-
-function createSpruceFoliageTexture() {
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 256;
-  const ctx = c.getContext('2d');
-  ctx.clearRect(0, 0, 256, 256);
-
-  // Layered organic spruce/pine needle clusters with feathered alpha edges
-  let s = 4242;
-  const rnd = () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
-
-  for (let i = 0; i < 420; i++) {
-    const cx = 16 + rnd() * 224;
-    const cy = 12 + rnd() * 218;
-    // Feathered irregular skirt along bottom edge for real conifer branch droop!
-    const maxY = 196 + Math.sin(cx * 0.14) * 26 + Math.cos(cx * 0.37) * 18;
-    if (cy > maxY) continue;
-
-    const shade = 0.65 + rnd() * 0.55;
-    const r = Math.floor(26 * shade);
-    const g = Math.floor(54 * shade);
-    const b = Math.floor(30 * shade);
-    ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, 0.94)`;
-    ctx.lineWidth = 2.4;
-
-    // Radiating pine needle fan
-    const twigs = 7;
-    const baseAng = Math.PI * 0.5 + (rnd() - 0.5) * 1.1;
-    for (let t = 0; t < twigs; t++) {
-      const a = baseAng + (t / (twigs - 1) - 0.5) * 1.45;
-      const len = 10 + rnd() * 14;
-      ctx.beginPath();
-      ctx.moveTo(cx, cy);
-      ctx.lineTo(cx + Math.cos(a) * len, cy + Math.sin(a) * len);
-      ctx.stroke();
-    }
-  }
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.repeat.set(3, 1);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
   return tex;
@@ -313,6 +200,8 @@ function createSignTexture(text, bg = '#0f172a', fg = '#f8fafc', accent = '#38bd
 export class WorldBuilder {
   constructor(scene) {
     this.scene = scene;
+    this.scenery = new THREE.Group();
+    this.scene.add(this.scenery);
     this.worldGroup = new THREE.Group();
     this.scene.add(this.worldGroup);
 
@@ -321,7 +210,6 @@ export class WorldBuilder {
     this.concretePbr = loadPbrSet('./assets/pbr/concrete', 4, 2);
     this.waterNormalTex = createWaterRippleNormalMap();
     this.hazardTex = createHazardBarrierTexture();
-    this.odbTex = createOdbHoneycombTextures();
     this.steelPoleTex = createSteelPoleTexture();
 
     this.surfaceZones = [];
@@ -345,30 +233,31 @@ export class WorldBuilder {
     const groundMat = new THREE.MeshStandardMaterial({
       map: this.asphaltPbr.map,
       normalMap: this.asphaltPbr.normalMap,
-      normalScale: new THREE.Vector2(0.85, 0.85),
+      normalScale: new THREE.Vector2(0.50, 0.50),
       roughnessMap: this.asphaltPbr.roughnessMap,
       roughness: 0.92,
       metalness: 0.04,
-      color: 0xb8bec8, // natural weathered asphalt tone under daylight HDRI
+      color: 0xa2a8b0, // natural weathered asphalt tone under daylight HDRI
     });
+    weatherAsphalt(groundMat);
     const ground = new THREE.Mesh(groundGeom, groundMat);
     ground.receiveShadow = true;
-    this.scene.add(ground);
+    this.scenery.add(ground);
 
     // Sunlit European countryside grass apron around proving ground
-    const grassGeom = new THREE.RingGeometry(175, 720, 64);
+    const grassGeom = new THREE.RingGeometry(130, 720, 96);
     grassGeom.rotateX(-Math.PI / 2);
     const grassMat = new THREE.MeshStandardMaterial({ color: 0x324b2e, roughness: 0.96, metalness: 0.0 });
     const grass = new THREE.Mesh(grassGeom, grassMat);
-    grass.position.y = -0.05;
-    this.scene.add(grass);
+    grass.position.set(0, 0.012, 25);
+    this.scenery.add(grass);
 
     this._buildProvingGroundEnvironment();
   }
 
   _buildProvingGroundEnvironment() {
     const envGroup = new THREE.Group();
-    this.scene.add(envGroup);
+    this.scenery.add(envGroup);
 
     // 1. Modern Euro NCAP Telemetry & Crash-Lab Pavilion (background right-rear, framing shots naturally!)
     const wallMat = new THREE.MeshStandardMaterial({
@@ -391,6 +280,7 @@ export class WorldBuilder {
     const garage = new THREE.Group();
     garage.position.set(-44, 0, 26);
     const mainHall = new THREE.Mesh(new THREE.BoxGeometry(22, 8.2, 54), wallMat);
+    scaleConcreteUVs(mainHall.geometry, 22, 8.2, 54, wallMat.map.repeat);
     mainHall.position.set(0, 4.1, 0);
     mainHall.receiveShadow = true;
     garage.add(mainHall);
@@ -452,6 +342,7 @@ export class WorldBuilder {
     const tower = new THREE.Group();
     tower.position.set(46, 0, 32);
     const towerCore = new THREE.Mesh(new THREE.BoxGeometry(11, 12, 16), wallMat);
+    scaleConcreteUVs(towerCore.geometry, 11, 12, 16, wallMat.map.repeat);
     towerCore.position.y = 6;
     tower.add(towerCore);
     const obsDeck = new THREE.Mesh(new THREE.BoxGeometry(13, 3.2, 18), glassMat);
@@ -493,107 +384,27 @@ export class WorldBuilder {
       envGroup.add(g);
     }
 
-    // 4. Instanced Multi-Tiered Organic European Conifer Treeline (Alpha-Tested Spruce Needle Foliage!)
-    const treeCount = 185;
-    const trunkGeom = new THREE.CylinderGeometry(0.24, 0.42, 4.6, 6);
-    trunkGeom.translate(0, 2.3, 0);
-
-    const makeOrganicSpruceTier = (radius, height, yOffset) => {
-      const g = new THREE.ConeGeometry(radius, height, 11, 2, true);
-      const pos = g.attributes.position;
-      for (let vi = 0; vi < pos.count; vi++) {
-        const vx = pos.getX(vi);
-        const vy = pos.getY(vi);
-        const vz = pos.getZ(vi);
-        const r = Math.hypot(vx, vz);
-        if (r > 0.15) {
-          const ang = Math.atan2(vz, vx);
-          const wave = 1.0 + 0.16 * Math.sin(ang * 5.0 + vy) + 0.09 * Math.cos(ang * 8.0);
-          pos.setX(vi, vx * wave);
-          pos.setZ(vi, vz * wave);
-          pos.setY(vi, vy - 0.25 * Math.sin(ang * 5.0) * (r / radius));
-        }
-      }
-      g.computeVertexNormals();
-      g.translate(0, yOffset, 0);
-      return g;
-    };
-
-    const tier1Geom = makeOrganicSpruceTier(4.3, 6.8, 5.8);
-    const tier2Geom = makeOrganicSpruceTier(3.4, 6.0, 9.0);
-    const tier3Geom = makeOrganicSpruceTier(2.3, 5.2, 11.9);
-    const tier4Geom = makeOrganicSpruceTier(1.3, 4.0, 14.3);
-
-    const spruceTex = createSpruceFoliageTexture();
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x2e2118, roughness: 0.96 });
-    const crownMat = new THREE.MeshStandardMaterial({
-      map: spruceTex,
-      alphaTest: 0.36,
-      side: THREE.DoubleSide,
-      color: 0xffffff,
-      roughness: 0.94,
-      metalness: 0.0,
-    });
-
-    const trunks = new THREE.InstancedMesh(trunkGeom, trunkMat, treeCount);
-    const tier1 = new THREE.InstancedMesh(tier1Geom, crownMat, treeCount);
-    const tier2 = new THREE.InstancedMesh(tier2Geom, crownMat, treeCount);
-    const tier3 = new THREE.InstancedMesh(tier3Geom, crownMat, treeCount);
-    const tier4 = new THREE.InstancedMesh(tier4Geom, crownMat, treeCount);
+    addTreeline(envGroup);
     const dummy = new THREE.Object3D();
-    const col = new THREE.Color();
     let seed = 1337;
-    const rand = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
-
-    for (let i = 0; i < treeCount; i++) {
-      const angle = (i / treeCount) * Math.PI * 2 + (rand() - 0.5) * 0.04;
-      const dist = 152 + rand() * 68;
-      const x = Math.cos(angle) * dist;
-      const z = Math.sin(angle) * dist + 25;
-      const sc = 0.85 + rand() * 0.92;
-      dummy.position.set(x, -0.05, z);
-      dummy.rotation.set((rand() - 0.5) * 0.04, rand() * Math.PI * 2, (rand() - 0.5) * 0.04);
-      dummy.scale.set(sc, sc * (0.85 + rand() * 0.35), sc);
-      dummy.updateMatrix();
-      trunks.setMatrixAt(i, dummy.matrix);
-      tier1.setMatrixAt(i, dummy.matrix);
-      dummy.rotation.y += 0.55;
-      dummy.updateMatrix();
-      tier2.setMatrixAt(i, dummy.matrix);
-      dummy.rotation.y += 0.65;
-      dummy.updateMatrix();
-      tier3.setMatrixAt(i, dummy.matrix);
-      dummy.rotation.y += 0.55;
-      dummy.updateMatrix();
-      tier4.setMatrixAt(i, dummy.matrix);
-
-      // Rich natural dark European pine/spruce variation (never neon mint!)
-      const gBase = 0.42 + rand() * 0.24;
-      col.setRGB(gBase * 0.52, gBase * 0.76, gBase * 0.50);
-      tier1.setColorAt(i, col);
-      col.setRGB(gBase * 0.58, gBase * 0.86, gBase * 0.55);
-      tier2.setColorAt(i, col);
-      col.setRGB(gBase * 0.64, gBase * 0.95, gBase * 0.60);
-      tier3.setColorAt(i, col);
-      col.setRGB(gBase * 0.70, gBase * 1.02, gBase * 0.64);
-      tier4.setColorAt(i, col);
-    }
-    for (const m of [trunks, tier1, tier2, tier3, tier4]) {
-      m.instanceMatrix.needsUpdate = true;
-      if (m.instanceColor) m.instanceColor.needsUpdate = true;
-    }
-    envGroup.add(trunks, tier1, tier2, tier3, tier4);
+    const rand = () => (seed = seed * 16807 % 2147483647) / 2147483647;
 
     // 5. Distant Rolling Countryside Hills Ring (subtle natural horizon silhouette)
-    const hillMat = new THREE.MeshStandardMaterial({ color: 0x2a3b2c, roughness: 0.98, metalness: 0.0 });
-    const hillGeom = new THREE.ConeGeometry(46, 16, 8);
+    const hillMat = new THREE.MeshStandardMaterial({ color: 0x1b2c23, roughness: 0.98, metalness: 0.0 });
+    const hillGeom = new THREE.SphereGeometry(46, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+    const positions = hillGeom.attributes.position;
+    for (let i = 0; i < positions.count; i++) {
+      const relief = Math.sin(positions.getX(i) * 0.21) * Math.cos(positions.getZ(i) * 0.34);
+      positions.setY(i, positions.getY(i) * (1 + 0.095 * relief));
+    }
+    hillGeom.computeVertexNormals();
     const hills = new THREE.InstancedMesh(hillGeom, hillMat, 28);
     for (let i = 0; i < 28; i++) {
       const a = (i / 28) * Math.PI * 2;
-      const r = 240 + rand() * 55;
-      dummy.position.set(Math.cos(a) * r, 5.5, Math.sin(a) * r + 20);
+      const r = 342 + rand() * 45;
+      dummy.position.set(Math.cos(a) * r, -0.5, Math.sin(a) * r + 20);
       dummy.rotation.set(0, rand() * 3, 0);
-      dummy.scale.set(1.4 + rand() * 1.4, 0.65 + rand() * 0.85, 1.0 + rand() * 0.8);
+      dummy.scale.set(1.4 + rand() * 1.4, 0.35 + rand() * 0.47, 1.0 + rand() * 0.8);
       dummy.updateMatrix();
       hills.setMatrixAt(i, dummy.matrix);
     }
@@ -607,7 +418,13 @@ export class WorldBuilder {
     this.floodlightLampMat.color.setRGB(v * 1.0, v * 0.94, v * 0.82);
   }
 
+  addHoneycomb(x, z) {
+    addBarrierFace(this, x, z);
+  }
+
   clearScenario() {
+    this.barrierMesh?.material.dispose();
+    this.honeycomb = this.barrierMesh = this.syncBarrier = null;
     while (this.worldGroup.children.length > 0) {
       const ch = this.worldGroup.children.pop();
       if (ch.isReflector && ch.dispose) ch.dispose();
@@ -770,6 +587,7 @@ export class WorldBuilder {
     // 1. Beveled Reinforced Concrete Reaction Block (catches real specular chamfer highlights!)
     const bevelRadius = Math.min(0.065, sx * 0.08, sy * 0.08, sz * 0.08);
     const geom = new RoundedBoxGeometry(sx, sy, sz, 2, bevelRadius);
+    if (!isHazard && this.concretePbr.map) scaleConcreteUVs(geom, sx, sy, sz, this.concretePbr.map.repeat);
     const mat = isHazard
       ? new THREE.MeshStandardMaterial({
           map: this.hazardTex,
@@ -806,33 +624,6 @@ export class WorldBuilder {
     const aoStrip = new THREE.Mesh(aoGeom, aoMat);
     aoStrip.position.y = 0.018;
     group.add(aoStrip);
-
-    // 3. Euro NCAP Deformable Aluminum Honeycomb ODB Face Element on frontal/offset test walls
-    if (isHazard && kind === 'wall' && sz <= 4.0) {
-      const odbWidth = Math.min(sx * 0.88, 3.6);
-      const odbHeight = Math.min(sy * 0.62, 1.05);
-      const odbDepth = 0.24;
-      const odbGeom = new RoundedBoxGeometry(odbWidth, odbHeight, odbDepth, 2, 0.025);
-      const odbMat = new THREE.MeshStandardMaterial({
-        map: this.odbTex.map,
-        normalMap: this.odbTex.normalMap,
-        normalScale: new THREE.Vector2(0.75, 0.75),
-        metalness: 0.72,
-        roughness: 0.34,
-      });
-      const odbBlock = new THREE.Mesh(odbGeom, odbMat);
-      odbBlock.position.set(0, odbHeight * 0.5 + 0.14, -sz * 0.5 - odbDepth * 0.35);
-      odbBlock.castShadow = true;
-      odbBlock.receiveShadow = true;
-      group.add(odbBlock);
-
-      // Steel backing mounting plate between concrete block and honeycomb ODB element
-      const plateGeom = new THREE.BoxGeometry(odbWidth + 0.16, odbHeight + 0.16, 0.06);
-      const plateMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.75, roughness: 0.32 });
-      const plate = new THREE.Mesh(plateGeom, plateMat);
-      plate.position.set(0, odbHeight * 0.5 + 0.14, -sz * 0.5 - 0.02);
-      group.add(plate);
-    }
 
     this.worldGroup.add(group);
     return group;
@@ -988,8 +779,9 @@ export class WorldBuilder {
     return { type: 'dry', mu: 1.02, label: 'SUCHY ASFALT' };
   }
 
-  resolveNodeCollision(n) {
-    let hit = null;
+  resolveNodeCollision(n, dt) {
+    const faceHit = this.honeycomb?.resolve(n, dt);
+    let hit = faceHit ?? null;
 
     for (let i = 0; i < this.boxes.length; i++) {
       const b = this.boxes[i];
@@ -1029,7 +821,8 @@ export class WorldBuilder {
         const vn = n.vx * nx + n.vy * ny + n.vz * nz;
         if (vn < 0) {
           const impactSpeed = -vn;
-          const e = b.restitution ?? 0.08;
+          const e = nz === -1 && b.kind === 'wall' ? 0 : (b.restitution ?? 0.08);
+          if (e === 0 && nz === -1) n.support = b;
           n.vx -= (1 + e) * vn * nx;
           n.vy -= (1 + e) * vn * ny;
           n.vz -= (1 + e) * vn * nz;
@@ -1087,6 +880,7 @@ export class WorldBuilder {
       }
     }
 
+    if (faceHit && hit !== faceHit) hit.crushJ = faceHit.crushJ;
     return hit;
   }
 

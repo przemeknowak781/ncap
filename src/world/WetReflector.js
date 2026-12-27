@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { REFLECTED_GLASS } from '../renderLayers.js';
 import { Reflector } from '../../vendor/jsm/objects/Reflector.js';
 
 // Real-Time Linear HDR Rippled Fresnel Planar Wet-Asphalt Reflector (v21)
@@ -19,7 +20,7 @@ const WetAsphaltReflectorShader = {
     uRippleStrength: { value: 0.012 },
     uEdgeFade: { value: 0.14 },
     uUseAsphaltPbr: { value: 0.0 },
-    uAsphaltScale: { value: 0.123 }, // matches 520m / 64 = 8.125m PBR asphalt tiling
+    uAsphaltScale: { value: 64 / 520 }, // match the ground plane repeat
   },
   vertexShader: /* glsl */ `
     uniform mat4 textureMatrix;
@@ -94,7 +95,7 @@ const WetAsphaltReflectorShader = {
       if (edgeMask < 0.004) discard;
 
       // 3. Sample underlying CC0 PBR asphalt aggregate normal & roughness
-      vec2 aspUv = vWorldPos.xz * uAsphaltScale;
+      vec2 aspUv = vec2(vWorldPos.x, -vWorldPos.z) * uAsphaltScale;
       vec2 aspN = vec2(0.0);
       float aspRough = 0.75;
       if (uUseAsphaltPbr > 0.5) {
@@ -109,7 +110,7 @@ const WetAsphaltReflectorShader = {
       float r2 = cos(wx * 3.7 - wz * 2.8 - uTime * 2.15) * 0.35;
       float r3 = sin(wx * 6.4 + wz * 5.2 + uTime * 2.90) * 0.15;
       vec2 waterRipple = vec2(r1 + r3, r2 - r3) * uRippleStrength * mix(0.25, 0.85, puddleDepth);
-      vec2 grainDistort = aspN * (1.0 - puddleDepth) * 0.026;
+      vec2 grainDistort = aspN * (1.0 - puddleDepth) * 0.014;
 
       // 5. Anisotropic 5-tap reflection sampling: crisp mirror in deep puddles, vertically stretched sheen on damp asphalt
       vec4 projUv = vReflUv;
@@ -125,8 +126,8 @@ const WetAsphaltReflectorShader = {
       // 6. Physically-based Schlick Fresnel for water film (IOR 1.333 -> F0 = 0.02, strong grazing mirror)
       vec3 viewDir = normalize(cameraPosition - vWorldPos);
       float ndotv = clamp(viewDir.y, 0.0, 1.0);
-      float schlick = pow(1.0 - ndotv, 3.8);
-      float fresnel = mix(0.08 + 0.14 * puddleDepth, 0.95, schlick);
+      float schlick = pow(1.0 - ndotv, 5.0);
+      float fresnel = mix(0.02, 1.0, schlick);
 
       // Modulate damp asphalt micro-occlusion by stone roughness so wet gravel tips sparkle organically
       float dampMask = mix(clamp(1.18 - aspRough * 0.65, 0.32, 1.0), 1.0, puddleDepth);
@@ -152,6 +153,7 @@ export function createWetReflector(width, length, options = {}) {
     shader: WetAsphaltReflectorShader,
   });
 
+  reflector.camera.layers.enable(REFLECTED_GLASS);
   reflector.rotation.x = -Math.PI / 2;
   reflector.material.transparent = true;
   reflector.material.depthWrite = false;

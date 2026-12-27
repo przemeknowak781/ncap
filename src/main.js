@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CAMERA_GLASS } from './renderLayers.js';
 import { EffectComposer } from '../vendor/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from '../vendor/jsm/postprocessing/RenderPass.js';
 import { GTAOPass } from '../vendor/jsm/postprocessing/GTAOPass.js';
@@ -6,21 +7,22 @@ import { ShaderPass } from '../vendor/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from '../vendor/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from '../vendor/jsm/postprocessing/OutputPass.js';
 
-import { SoftBodyCar } from './physics/SoftBodyCar.js?v=22';
-import { CarVisuals } from './vehicle/CarVisuals.js?v=22';
-import { WorldBuilder } from './world/WorldBuilder.js?v=22';
-import { SCENARIOS } from './world/Scenarios.js?v=22';
+import { SoftBodyCar } from './physics/SoftBodyCar.js?v=29';
+import { CarVisuals } from './vehicle/CarVisuals.js?v=29';
+import { WorldBuilder } from './world/WorldBuilder.js?v=29';
+import { SCENARIOS } from './world/Scenarios.js?v=29';
 import { SoundEngine } from './audio/SoundEngine.js?v=22';
-import { HUD } from './ui/HUD.js?v=22';
-import { ShowcaseMode } from './showcase/ShowcaseMode.js?v=22';
+import { HUD } from './ui/HUD.js?v=29';
+import { ShowcaseMode } from './showcase/ShowcaseMode.js?v=29';
 
 // --- 1. SCENE, AgX HDR RENDERER, GTAO AMBIENT OCCLUSION & SELECTIVE BLOOM PIPELINE ---
 const container = document.getElementById('canvas-container');
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x9ab8d6);
-scene.fog = new THREE.FogExp2(0xb6cde3, 0.0014);
+scene.fog = new THREE.FogExp2(0xb6cde3, 0.0019);
 
 const camera = new THREE.PerspectiveCamera(54, window.innerWidth / window.innerHeight, 0.18, 650);
+camera.layers.enable(CAMERA_GLASS);
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 const initialDpr = Math.min(window.devicePixelRatio || 1, 1.5);
 renderer.setPixelRatio(initialDpr);
@@ -86,7 +88,7 @@ gtaoPass.overrideVisibility = function () {
     }
     if (obj.isMesh && obj.material) {
       const m = Array.isArray(obj.material) ? obj.material[0] : obj.material;
-      if (m && (m.transparent || m.alphaTest > 0 || m.depthWrite === false)) {
+      if (m && (m.transparent || m.transmission > 0 || m.alphaTest > 0 || m.depthWrite === false)) {
         obj.visible = false;
       }
     }
@@ -106,8 +108,8 @@ composer.addPass(gtaoPass);
 // Selective HDR Bloom: high threshold (2.15) keeps bodywork, barriers & lane markings razor-crisp while HDR sparks & LEDs glow!
 const bloomPass = new UnrealBloomPass(
   new THREE.Vector2(window.innerWidth, window.innerHeight),
-  0.26,
-  0.34,
+  0.16,
+  0.24,
   2.15
 );
 composer.addPass(bloomPass);
@@ -119,7 +121,7 @@ const FilmicGradeShader = {
     uTime: { value: 0 },
     uImpactChroma: { value: 0 },
     uSpeedBlur: { value: 0 },
-    uVignette: { value: 0.22 },
+    uVignette: { value: 0.14 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -141,6 +143,7 @@ const FilmicGradeShader = {
     }
 
     vec3 sampleChroma(vec2 uv, vec2 dir, float ca) {
+      if (ca == 0.0) return texture2D(tDiffuse, uv).rgb;
       vec3 c;
       c.r = texture2D(tDiffuse, clamp(uv + dir * ca, 0.001, 0.999)).r;
       c.g = texture2D(tDiffuse, clamp(uv, 0.001, 0.999)).g;
@@ -151,7 +154,7 @@ const FilmicGradeShader = {
     void main() {
       vec2 dir = vUv - 0.5;
       float dist = length(dir);
-      float ca = (0.00035 + uImpactChroma * 0.0052) * dist;
+      float ca = uImpactChroma * 0.004 * dist;
 
       // Peripheral optical speed motion-blur: keeps the car sharp at center while asphalt & barriers streak at high speed!
       float periphMask = smoothstep(0.18, 0.72, dist) * uSpeedBlur;
@@ -169,16 +172,16 @@ const FilmicGradeShader = {
 
       // AgX Punchy Automotive Grade: restores rich deep BMW Fire Orange chroma & crisp shadow micro-contrast in linear space
       float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
-      col = mix(vec3(luma), col, 1.15);
+      col = mix(vec3(luma), col, 1.08);
       col = pow(max(col, vec3(0.0)), vec3(1.035)) * 1.03;
 
       // Optical lens vignette
-      float vig = smoothstep(0.96, 0.28, dist * (1.0 + uVignette));
+      float vig = 1.0 - smoothstep(0.28, 0.96, dist * (1.0 + uVignette));
       col *= mix(1.0 - uVignette, 1.0, vig);
 
-      // Fine anti-banding film grain
-      float grain = (randGrain(vUv * 820.0 + fract(uTime)) - 0.5) * 0.009;
-      col += grain;
+      // Keep noise below the signal in dark paint, glass and night shots.
+      float grain = randGrain(gl_FragCoord.xy + fract(uTime)) - 0.5;
+      col += grain * min(0.0015, 0.025 * luma);
 
       gl_FragColor = vec4(max(col, 0.0), 1.0);
     }
@@ -200,14 +203,14 @@ sunLight.shadow.mapSize.width = 2048;
 sunLight.shadow.mapSize.height = 2048;
 sunLight.shadow.camera.near = 4;
 sunLight.shadow.camera.far = 145;
-const dShadow = 24;
+const dShadow = 14;
 sunLight.shadow.camera.left = -dShadow;
 sunLight.shadow.camera.right = dShadow;
 sunLight.shadow.camera.top = dShadow;
 sunLight.shadow.camera.bottom = -dShadow;
 sunLight.shadow.radius = 2.2;
-sunLight.shadow.bias = -0.0005;
-sunLight.shadow.normalBias = 0.032;
+sunLight.shadow.bias = -0.00015;
+sunLight.shadow.normalBias = 0.009;
 scene.add(sunLight);
 scene.add(sunLight.target);
 
@@ -224,6 +227,17 @@ window.__kineticShowcase = showcase;
 // Capture exact 3D scene draw calls & triangles right after RenderPass (before GTAO / OutputPass)
 const _origRenderPass = renderPass.render.bind(renderPass);
 renderPass.render = function (r, writeBuffer, readBuffer, deltaTime, maskActive) {
+  // Approximate a single diffuse bounce in the lower hemisphere. Wet
+  // asphalt reflects more specular light and has a lower diffuse albedo.
+  const pos = car.basis.pos;
+  const surface = world.getSurfaceAt(pos.x, pos.z).type;
+  const wet = showcase.active && !showcase.reelRunning ? showcase.state.wetness
+    : (surface === 'water' || surface === 'wet' ? 1 : 0);
+  const sunHeight = Math.max(0, sunLight.position.y - sunLight.target.position.y);
+  const incidence = sunHeight / Math.max(1, sunLight.position.distanceTo(sunLight.target.position));
+  hemiLight.groundColor.copy(sunLight.color)
+    .multiplyScalar(incidence * sunLight.intensity / Math.max(0.01, hemiLight.intensity))
+    .add(hemiLight.color).multiplyScalar(0.072 - 0.039 * wet);
   _origRenderPass(r, writeBuffer, readBuffer, deltaTime, maskActive);
   showcase.lastSceneDraws = r.info.render.calls;
   showcase.lastSceneTris = r.info.render.triangles;
@@ -231,7 +245,8 @@ renderPass.render = function (r, writeBuffer, readBuffer, deltaTime, maskActive)
 
 let ultraQualityEnabled = true;
 let currentScenarioId = 'crash-compare';
-let offsetBarrierMode = false;
+let offsetBarrierMode = 0;
+const barrierOptions = () => ({ offsetBarrier: offsetBarrierMode > 0, honeycomb: offsetBarrierMode === 2 });
 let timeScale = 1.0;
 const timeScales = [1.0, 0.25, 0.1];
 let timeScaleIdx = 0;
@@ -263,6 +278,7 @@ function toggleQualityMode() {
   ultraQualityEnabled = !ultraQualityEnabled;
   gtaoPass.enabled = ultraQualityEnabled;
   visuals.motionBlurEnabled = ultraQualityEnabled;
+  visuals.setGlassQuality(ultraQualityEnabled);
   const targetDpr = ultraQualityEnabled ? Math.min(window.devicePixelRatio || 1, 1.5) : 1.0;
   renderer.setPixelRatio(targetDpr);
   renderer.setSize(window.innerWidth, window.innerHeight);
@@ -302,7 +318,7 @@ const hud = new HUD({
     hud.updateAssistButtons(car);
   },
   onToggleOffset: () => {
-    offsetBarrierMode = !offsetBarrierMode;
+    offsetBarrierMode = (offsetBarrierMode + 1) % 3;
     hud.updateOffsetToggle(offsetBarrierMode);
     loadScenario(currentScenarioId);
   },
@@ -343,7 +359,7 @@ function loadScenario(id) {
   hud.showAlert('');
   visuals.clearSkidmarksAndParticles();
 
-  sc.build(world, car, { offsetBarrier: offsetBarrierMode });
+  sc.build(world, car, barrierOptions());
   hud.setScenarioUI(sc, offsetBarrierMode);
   hud.updateAssistButtons(car);
 
@@ -362,7 +378,7 @@ function runScenarioAction(action) {
   hud.showAlert('');
   visuals.clearSkidmarksAndParticles();
 
-  sc.launchAction(action, car, world, { offsetBarrier: offsetBarrierMode });
+  sc.launchAction(action, car, world, barrierOptions());
   snapCamera();
 }
 
@@ -621,6 +637,7 @@ function animate(now) {
     if (showcase.isLiveCollisionPlaying()) {
       car.impactEvents.length = 0;
       car.step(liveDt, world);
+      world.syncBarrier?.();
       if (car.impactEvents.length > 0) {
         let maxImp = 0;
         for (const ev of car.impactEvents) if (ev.intensity > maxImp) maxImp = ev.intensity;
@@ -647,6 +664,7 @@ function animate(now) {
   car.impactEvents.length = 0;
 
   car.step(simDt, world);
+  world.syncBarrier?.();
   world.updateCones(simDt);
 
   if (car.impactEvents.length > 0) {

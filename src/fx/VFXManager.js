@@ -186,34 +186,26 @@ function createPuddleTexture() {
   const ctx = c.getContext('2d');
   ctx.clearRect(0, 0, size, size);
 
-  const coolantLobes = [
-    [128, 128, 108],
-    [92,  112, 74],
-    [164, 140, 78],
-    [120, 168, 66],
-    [144, 88,  62],
-  ];
-  for (const [x, y, r] of coolantLobes) {
-    const g = ctx.createRadialGradient(x, y, r * 0.12, x, y, r);
-    g.addColorStop(0.0, 'rgba(14, 96, 94, 0.72)');
-    g.addColorStop(0.55, 'rgba(20, 122, 116, 0.52)');
-    g.addColorStop(0.84, 'rgba(28, 144, 136, 0.22)');
-    g.addColorStop(1.0, 'rgba(28, 144, 136, 0.0)');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fill();
+  // Shallow, translucent film with an irregular meniscus and a darker core.
+  // Keep the edge sharp enough to read as a liquid, even on coarse asphalt.
+  const pixels = ctx.createImageData(size, size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const dx = (x - 128) / 106, dy = (y - 128) / 83;
+      const angle = Math.atan2(dy, dx);
+      const rim = 0.88 + 0.11 * Math.sin(3 * angle) + 0.08 * Math.cos(7 * angle)
+        + 0.035 * Math.sin(15 * angle + 1.4) + 0.016 * Math.sin(36 * angle);
+      const depth = rim - Math.hypot(dx, dy);
+      if (depth <= 0) continue;
+      const core = Math.min(1, depth * 1.7);
+      const i = (y * size + x) * 4;
+      pixels.data[i] = 18 - 10 * core;
+      pixels.data[i+1] = 68 - 46 * core;
+      pixels.data[i+2] = 61 - 38 * core;
+      pixels.data[i+3] = Math.min(1, depth * 55) * (122 + core * 98);
+    }
   }
-  for (const [x, y, r] of [[126, 124, 58], [142, 134, 42]]) {
-    const g = ctx.createRadialGradient(x, y, r * 0.1, x, y, r);
-    g.addColorStop(0.0, 'rgba(8, 14, 22, 0.95)');
-    g.addColorStop(0.65, 'rgba(16, 28, 42, 0.72)');
-    g.addColorStop(1.0, 'rgba(16, 28, 42, 0.0)');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fill();
-  }
+  ctx.putImageData(pixels, 0, 0);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -490,7 +482,7 @@ export class VFXManager {
 
   // 5. SPREADING GLOSSY COOLANT / OIL PUDDLE UNDER RUPTURED RADIATOR
   _initCoolantPuddle() {
-    const geom = new THREE.PlaneGeometry(3.2, 3.2);
+    const geom = new THREE.PlaneGeometry(2.25, 2.25);
     geom.rotateX(-Math.PI / 2);
     const mat = new THREE.MeshPhysicalMaterial({
       map: createPuddleTexture(),
@@ -508,7 +500,7 @@ export class VFXManager {
     this.puddleMesh.visible = false;
     this.puddleMesh.position.set(0, 0.021, 0);
     this.puddleMesh.scale.set(0.01, 1, 0.01);
-    this.puddleMesh.renderOrder = 2;
+    this.puddleMesh.renderOrder = 3;
     this.scene.add(this.puddleMesh);
     this.puddleRadius = 0;
     this.puddleAnchored = false;

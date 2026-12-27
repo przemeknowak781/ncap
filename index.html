@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>KINETIC IMPACT — Symulator Fizyki Soft-Body i Świadomości Kierowcy</title>
-  <link rel="stylesheet" href="./styles.css?v=22" />
+  <link rel="stylesheet" href="./styles.css?v=29" />
   <script type="importmap">
     {
       "imports": {
@@ -52,7 +52,7 @@
         <button id="btn-camera" class="tool-btn" title="Zmień kamerę (C)">Pościg (C)</button>
         <button id="btn-xray" class="tool-btn" title="Widok siatki węzłów i belek (V)">Soft-Body (V)</button>
         <button id="btn-slowmo" class="tool-btn" title="Zwolnione tempo (T)">100% (T)</button>
-        <button id="btn-quality" class="tool-btn ultra-on" title="Jakość: Ultra (GTAO + AgX + Motion Blur) / High (O)">Ultra (O)</button>
+        <button id="btn-quality" class="tool-btn ultra-on" title="Ultra z refrakcją, GTAO i rozmyciem kół / High z uproszczonym szkłem (O)">Ultra (O)</button>
         <button id="btn-mute" class="tool-btn" title="Dźwięk (M)">🔊</button>
         <button id="btn-reset" class="tool-btn primary" title="Resetuj pojazd (R)">↺ Reset</button>
       </div>
@@ -158,7 +158,7 @@
       <button id="toggle-abs" class="assist-btn on">ABS: WŁ</button>
       <button id="toggle-esp" class="assist-btn on">ESP: WŁ</button>
       <button id="toggle-tires" class="assist-btn on">Opony: Nowe 8mm</button>
-      <button id="toggle-offset" class="assist-btn" style="display:none;">Bariera: 100% Czoło</button>
+      <button id="toggle-offset" class="assist-btn" style="display:none;">100% · sztywna ↻</button>
     </div>
   </aside>
 
@@ -181,10 +181,10 @@
     <div class="report-card">
       <div class="report-header">
         <div>
-          <div class="report-kicker" id="report-kicker">RAPORT ZDERZENIA · ANALIZA BEZPIECZEŃSTWA</div>
+          <div class="report-kicker" id="report-kicker">RAPORT ZDERZENIA · ANALIZA KONSTRUKCJI</div>
           <h2 id="report-title">Zderzenie przy 90 km/h</h2>
         </div>
-        <div id="report-severity" class="severity-badge critical">KRYTYCZNE</div>
+        <div id="report-severity" class="severity-badge">SYMULACJA</div>
       </div>
 
       <div class="report-metrics" id="report-metrics"></div>
@@ -215,7 +215,7 @@
 
   <!-- Cinematic Lower-Third Caption Bar during 5-Crash Benchmark Reel -->
   <div id="showcase-caption" class="showcase-caption hidden">
-    <div id="sc-cap-title" class="sc-cap-title">KOLIZJA 1/5 · Czołowe Euro NCAP 90 km/h</div>
+    <div id="sc-cap-title" class="sc-cap-title">KOLIZJA 1/5 · Sztywna bariera · 90 km/h</div>
     <div id="sc-cap-sub" class="sc-cap-sub">Dzień HDRI · Strefa zgniotu + V8 + wyciek chłodnicy</div>
     <div id="sc-cap-meta" class="sc-cap-meta mono">KAMERA: ŚLEDZĄCA · 90 km/h · MAX 0.0 G</div>
   </div>
@@ -285,13 +285,13 @@
       </div>
       <div class="sc-slider-row">
         <span>Bloom siła</span>
-        <input id="sl-bloom-str" type="range" min="0.00" max="1.20" step="0.02" value="0.34" />
-        <span id="val-bloom-str" class="mono">0.34</span>
+        <input id="sl-bloom-str" type="range" min="0.00" max="1.20" step="0.02" value="0.16" />
+        <span id="val-bloom-str" class="mono">0.16</span>
       </div>
       <div class="sc-slider-row">
         <span>Bloom próg</span>
-        <input id="sl-bloom-thr" type="range" min="0.60" max="3.00" step="0.05" value="1.85" />
-        <span id="val-bloom-thr" class="mono">1.85</span>
+        <input id="sl-bloom-thr" type="range" min="0.60" max="3.00" step="0.05" value="2.15" />
+        <span id="val-bloom-thr" class="mono">2.15</span>
       </div>
       <div class="sc-slider-row">
         <span>Odbicia HDRI</span>
@@ -306,6 +306,6 @@
     </div>
   </aside>
 
-  <script type="module" src="./src/main.js?v=22"></script>
+  <script type="module" src="./src/main.js?v=29"></script>
 </body>
 </html>

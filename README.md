@@ -8,44 +8,62 @@ Działa w **100% lokalnie bez Node.js i bez bundlera** (czyste moduły ES + Thre
 
 ---
 
+## Etap 7 · Poszycie i komora silnika
+
+W trybie **6 · Showcase** przełączaj stan pojazdu między **Salonowy**, **50 km/h** i **Wrak 90**. Zbliż kamerę do przedniego błotnika, żeby obejrzeć zagięcie i brzegi pęknięć maski. Kliknij **Zdejmij maskę**, żeby zobaczyć, jak wyginają się pas przedni, chłodnica, rozpórka i dolot.
+
+[Opis modelu i porównanie 11 prób z etapem 6](docs/CRASH_STAGE7.md) rozdziela wpływ grubości poszycia na kontakt od wizualnego ugięcia osprzętu. Wyniki można odtworzyć poleceniem `node tools/validate-crashes.mjs` w Node.js 24.
+
+[Plan kolejnych prac](docs/ROADMAP.md) obejmuje uszkodzenia szkła i tworzyw, fizykę osprzętu oraz porównanie symulacji z pomiarami.
+
+## Samokolizje i przebieg zderzenia
+
+W scenariuszu `1` wybierz pod prędkościomierzem `100% · sztywna` i **56 km/h**. Po zderzeniu rozwiń **Opóźnienie wzdłużne** oraz **Bilans energii od startu**. Wykres pokazuje pierwsze 200 ms po kontakcie z barierą. Do porównania uderzeń lewą stroną wybierz `40% · sztywna` albo `40% · honeycomb` i tę samą prędkość w obu próbach.
+
+W [raporcie z etapu 6](docs/CRASH_STAGE6.md) opisano kalibrację przebiegu zderzenia i jej ograniczenia. Symulator służy do obserwacji zachowania uproszczonej konstrukcji. Nie przewiduje obrażeń.
+
 ## Najważniejsze możliwości
 
 ### 1. Fizyka miękkiego nadwozia 960 Hz (`src/physics/SoftBodyCar.js`)
-- **~103 węzły i 483 belki sprężysto-plastyczne** rozwiązywane z częstotliwością **960 Hz** (16 podkroków na klatkę 60 Hz):
-  - **3-stopniowa strefa zgniotu przodu** z centralną podłużnicą i sztywnym **5-węzłowym blokiem silnika BMW S65 4.0L V8** (fizyczna kolizja maski/błotników/grodi z blokiem V8 i kołami).
+- **109 węzłów i 536 połączeń sprężysto-plastycznych** w modelu obliczanym z częstotliwością **960 Hz** (16 podkroków na klatkę przy 60 FPS).
+  - **3-stopniowa strefa zgniotu przodu** z centralną podłużnicą i sztywnym **5-węzłowym blokiem silnika BMW S65 4.0L V8** (fizyczna kolizja maski/błotników/grodzi z blokiem V8 i kołami).
   - **Plastyczne odkształcenia metalu** i **zrywanie połączeń** — przedni zderzak (`5×2`), maska (`3×3`), drzwi (`3×2`), tylny zderzak (`3×2`) oraz koła mogą się zgiąć lub całkowicie oderwać.
   - **Niezależne 4-kołowe zawieszenie M-Sport** (kolumny coilover, wahacze, stabilizatory przechyłów) generujące realistyczne nurkowanie przy hamowaniu (*pitch*), przysiad przy przyspieszaniu i wychył boczny (*roll*).
   - **Model opon w okręgu tarcia Kamma**: przełączane **ABS**, **ESP**, stan bieżnika (**Nowe 8 mm vs Łyse 1.6 mm**) oraz fizyka **aquaplaningu**.
 
 ### 2. Realistyczna wizualizacja PBR, HDRI i deformacja siatki (`src/vehicle/CarVisuals.js`)
 - Model **BMW M3 (E92 GTS)** ze Sketchfaba (CC-BY-4.0) z podziałem na 4 obracające się i skrętne koła z 6-tłoczkowymi zaciskami hamulcowymi.
-- **Jednorodna subdywizja długich trójkątów** (`<= 14.5 cm`) + **gładki skinning RBF (4-najbliższe węzły IDW)** zachowujący oryginalne normalne modelu i zapobiegający ostrym, „kolczastym” artefaktom.
-- **Ortonormalna rama odrywanych paneli** (odpadająca maska, zderzaki i drzwi zachowują realną bryłę z ograniczonym zgniotem oraz ciemnoszarym matowym spodem blachy `!gl_FrontFacing`).
-- **Modelowany 3D silnik BMW S65 4.0L V8** (karbonowy kolektor `M Power`, 8 chromowanych przepustnic ITB, pokrywy zaworów, kolektory wydechowe, chłodnica z wentylatorami, rozpórka kielichów) + **animowane 3D zawieszenie coilover** z pełną ochroną przed przenikaniem (zero prześwitywania w nieuszkodzonym aucie, live OBB wrapping zgniatanej blachy na bloku V8).
-- **Dwumechanizmowy shader PBR lakieru (`onBeforeCompile`)**: `aDamage` (zagięcia blachy) cieniuje doliny fałd, a `aScrape` (wyłącznie realny kontakt z barierą/słupem/asfaltem) rysuje cienkie kierunkowe rysy i odsłania stal — bez „krowich łat” na nieuderzonych panelach.
-- **Precyzyjne cięcie paneli płaszczyznami** wzdłuż fabrycznych szczelin drzwi, maski i zderzaków (brak poszarpanych „zębów”).
+- **Spójny podział krawędzi** przed deformacją. Sąsiednie trójkąty dzielą wspólną krawędź tak samo. Model używa indeksowanych wierzchołków z zachowaniem szwów UV i ostrych krawędzi.
+- **Drzwi i maska** odrywają się wzdłuż krawędzi modelu glTF. Klamki, lusterka, wewnętrzne poszycie i boczki poruszają się razem z drzwiami. Zderzaki są nadal wydzielane płaszczyznami.
+- **Deformacja blachy** zmienia odbicia na zgięciach. Po odłączeniu panelu ugięcie, ślady tarcia i uszkodzenia są interpolowane między węzłami jego siatki.
+- **Komora silnika V8** zawiera między innymi dolot z opaskami, przewody, koła pasowe, zbiornik i mocowania rozpórki. Po zdjęciu maski w Showcase widać mechanikę z góry.
+- **Wnętrze** zawiera profilowane fotele kubełkowe, pasy z klamrami, uszczelki i progi. Detale są wizualnym przybliżeniem wyposażenia.
+- **Lakier bezbarwny** ma mikroteksturę skórki pomarańczy. Cieniowanie szczelin drzwi i maski podąża za odkształceniami blachy.
 - **Strefowe szyby**: klejona przednia/tylna z shaderem pajęczyny pęknięć wokół punktu uderzenia oraz hartowane boczne, które rozsypują się w 3D kryształki.
 - **Poduszki powietrzne SRS** (kierowca, pasażer, pikowane kurtyny boczne) odpalane przy ≥18 G.
 - **Podwozie skinowane z soft-body**: nadkola, podłoga, wydech, dyferencjał i progi zgniatają się razem z karoserią.
-- **Felgi Satin Anthracite** z rozmyciem obrotu, nawiercane tarcze żarzące się od temperatury hamowania, ugięcie i utrata powietrza w oponach.
-- **Klosze z poliwęglanu** nad reflektorami, ringi **BMW Angel Eyes** i trzy listwy LED tylnych lamp E92 LCI generowane shaderem.
+- **Koła** mają profilowane opony i zaciski z mostkiem oraz śrubami. Przełącznik stanu opon zmienia głębokość rowków w modelu 3D między 8 mm a 1,6 mm. Ugięcie gumy nie skaluje felgi ani tarczy hamulcowej.
+- **Reflektory** mają osobne klosze, wypukłe soczewki, pierścienie i dwie niezależnie gasnące wiązki. Tylne lampy rozróżniają światła pozycyjne i hamowanie.
+- **Tor** z nieregularnym zużyciem asfaltu, spójną skalą tekstur betonu i czterema wariantami świerków. Cienie pod kołami reagują na nachylenie i odległość od nawierzchni.
 - **Cień kontaktowy AO** (podwozie + 4 opony, zanikający realistycznie podczas skoku z rampy).
 
 ### 3. Rendering HDR, odbicia planarne i silnik FX (`src/fx/VFXManager.js`, `src/world/WetReflector.js`)
 - **4 prawdziwe 2K HDRI CC0 z Poly Haven**: *Słoneczny dzień*, *Złota godzina*, *Noc (plener)*, *Studio LookDev*.
 - **Pipeline HalfFloat HDR**: `RenderPass` → `GTAOPass` (okluzja otoczenia w nadkolach, komorze V8 i fałdach blachy) → selektywny `UnrealBloomPass` → filmowy `ShaderPass` (rozmycie prędkości na obrzeżach, winieta, aberracja przy uderzeniu, ziarno) → `OutputPass` (**AgX**).
-- **Przełącznik jakości `Ultra / High`** (przycisk w pasku lub klawisz `O`) — włącza/wyłącza GTAO, rozmycie ruchu i podwyższoną rozdzielczość renderu.
+- **Przełącznik jakości `Ultra / High`** (przycisk w pasku lub klawisz `O`) — w trybie Ultra włącza refrakcję szyb i kloszy, GTAO, rozmycie kół i wyższą rozdzielczość renderowania. High używa prostszej przezroczystości szkła.
 - **Odbicia planarne HDR** na mokrym asfalcie modulowane maską kałuż FBM oraz normal/roughness asfaltu PBR (głębokie kałuże jak lustro, wilgotny asfalt rozprasza odbicie).
-- **Świat**: fazowane bariery betonowe z blokiem **Euro NCAP ODB (plaster miodu)**, stalowy słup z rękawem ostrzegawczym, iglaki z teksturą igliwia, pawilon z mullionami, słupami i bramami segmentowymi.
+- **Świat**: fazowane bariery betonowe o sztywnym czole, stalowy słup z rękawem ostrzegawczym, iglaki z teksturą igliwia, pawilon z mullionami, słupami i bramami segmentowymi.
 - **VFX 2.0**: iskry HDR jako wstęgi skierowane do kamery (biały rdzeń → bursztynowy ogon, niski „kogut” przy szlifowaniu, rozszczepienie przy odbiciu), para i dym FBM z mapą normalnych oświetlane słońcem, nieregularne odłamki karoserii, kryształki szkła hartowanego oraz rozlewająca się kałuża płynu chłodniczego i oleju.
 
 ![KINETIC IMPACT — LookDev Showcase (Złota godzina)](docs/hero_lookdev.jpg)
 
-| Wrak po zderzeniu czołowym 90 km/h | Nocny poślizg i uderzenie w barierę ODB |
+| Archiwalne ujęcie zderzenia czołowego | Archiwalne ujęcie nocne |
 | :---: | :---: |
-| ![Wrak po zderzeniu](docs/showcase_wreck.jpg) | ![Noc — bariera ODB](docs/showcase_night.jpg) |
+| ![Wrak po zderzeniu](docs/showcase_wreck.jpg) | ![Noc — bariera](docs/showcase_night.jpg) |
 
-> **Znane ograniczenia (v22):** na lewych drzwiach nieuszkodzonego auta wciąż widać cienkie poziome ciemne smugi (prawdopodobnie przenikanie wewnętrznej powłoki modelu glTF lub cień w głębokim przetłoczeniu), a rysy kontaktowe na drzwiach po zderzeniu offsetowym są jeszcze zbyt kontrastowe.
+W trybie **Showcase** lakier i szkło odbijają otoczenie stanowiska z lokalnej mapy sześciennej. Mapa odświeża się po zmianie oświetlenia HDRI. Podczas jazdy i w sekwencji pięciu kolizji samochód korzysta z mapy HDRI. Odbicia na mokrej nawierzchni nadal powstają na żywo.
+
+Testy fizyki, siatki, materiałów i świateł uruchamia się poleceniem `node --test tests/*.mjs` (Node.js 24).
 
 ---
 
@@ -53,7 +71,7 @@ Działa w **100% lokalnie bez Node.js i bez bundlera** (czyste moduły ES + Thre
 
 | Klawisz | Tryb | Opis |
 | :---: | :--- | :--- |
-| `1` | **50 vs 90 km/h (Euro NCAP)** | Porównanie energii kinetycznej ($E_k \propto v^2$ — przy 90 km/h aż 3,24× więcej energii niż przy 50 km/h) z przełącznikiem bariery **100% Czoło / 40% Offset**. |
+| `1` | **Zderzenia z barierą** | Porównanie energii kinetycznej ($E_k \propto v^2$ — przy 90 km/h aż 3,24× więcej energii niż przy 50 km/h) przy pełnym pokryciu lub uderzeniu lewą stroną w barierę sztywną albo podatną. |
 | `2` | **Suche vs Mokre i ABS** | Hamowanie awaryjne z pomiarem drogi hamowania na suchym ($\mu=1.02$) i mokrym ($\mu=0.56$) asfalcie z przełączaniem ABS WŁ/WYŁ. |
 | `3` | **Aquaplaning** | Wjazd w głęboką kałużę z lustrzanymi odbiciami planarnymi — porównanie nowych opon (8 mm) i zużytych (1.6 mm). |
 | `4` | **Test Łosia (ISO 3888-2)** | Slalom omijania przeszkody na śliskim asfalcie i czarnym lodzie ($\mu=0.24$) z podglądem przechyłu (*roll*) i rolą **ESP**. |
@@ -102,29 +120,52 @@ Więcej szczegółów technicznych i architektury znajdziesz w [docs/ARCHITECTUR
 ## Struktura projektu
 
 ```text
-car-sim/
+ncap/
 ├── index.html                    # Główny dokument HTML + importmap + HUD i panel Showcase
 ├── styles.css                    # Interfejs glassmorphism + stylizacja Showcase
 ├── serve.py                      # Serwer HTTP no-cache + endpointy kodowania wideo MP4
 ├── src/
 │   ├── main.js                   # Pętla gry, HDR EffectComposer, Bloom, Filmic Grading
+│   ├── renderLayers.js           # Widoczność szkła i lokalnych odbić dla kamer
 │   ├── physics/SoftBodyCar.js    # Silnik fizyki 960 Hz Node-Beam Soft-Body + zawieszenie + opony
+│   ├── physics/CrashMechanics.js # Podłużnice, mocowania i kontakt paneli
+│   ├── physics/Honeycomb.js      # Zgniatanie wkładu bariery
+│   ├── physics/WheelDamage.js    # Opony, felgi i geometria zawieszenia
+│   ├── physics/SelfContact.js    # Kontakty krawędzi i zginanie podłużnic
+│   ├── physics/PanelStock.js     # Grubość poszycia i trwałe skrócenie belek
+│   ├── physics/CrashPulse.js     # Opóźnienie wzdłużne podłogi kabiny
+│   ├── physics/Energy.js         # Bilans energii
+│   ├── world/BarrierFace.js      # Odkształcenia okładziny wkładu
+│   ├── vehicle/Fractures.js      # Szczeliny przy zerwanych połączeniach
+│   ├── vehicle/PanelFolds.js     # Fałdy zależne od skrócenia siatki
+│   ├── vehicle/PanelShell.js     # Spód poszycia i brzegi rozdarć
+│   ├── vehicle/CoolingPack.js    # Ugięcie chłodnicy, przewodu i rozpórki
+│   ├── vehicle/subdivide.js      # Podział krawędzi siatki przed deformacją
+│   ├── vehicle/BodyPanels.js     # Podział paneli, zgięcia i podparcie po oderwaniu
+│   ├── vehicle/MechanicalDetail.js # Komora silnika, fotele i boczki drzwi
+│   ├── vehicle/WheelDetail.js    # Profil opon i zaciski
+│   ├── vehicle/Headlamps.js      # Soczewki, pierścienie i wiązki reflektorów
+│   ├── vehicle/PaintFinish.js    # Mikrotekstura i szczeliny paneli
 │   ├── vehicle/CarVisuals.js     # Skinning RBF, silnik 3D S65 V8, zawieszenie 3D, shader PBR, światła
 │   ├── fx/VFXManager.js          # Iskry HDR, wolumetryczna para/dym, rozpryski, odłamki 3D, kałuża
-│   ├── world/WorldBuilder.js     # Plac testowy PBR, hala Euro NCAP, maszty, wielowarstwowe drzewa
+│   ├── world/WorldBuilder.js     # Plac testowy PBR, hala Euro NCAP, maszty
+│   ├── world/TrackDetail.js      # Zużycie asfaltu, skala betonu i linia drzew
 │   ├── world/WetReflector.js     # Odbicia planarne HDR na mokrym asfalcie (Fresnel + fale wody)
 │   ├── world/Scenarios.js        # 5 scenariuszy edukacyjnych BRD
 │   ├── showcase/ShowcaseMode.js  # Tryb LookDev, przełącznik 4 HDRI, 5-kolizyjny Benchmark Reel
 │   ├── ui/HUD.js                 # Telemetria, wykres G-Force, 4-kołowy monitor zawieszenia, raporty
 │   └── audio/SoundEngine.js      # Proceduralny syntezator Web Audio (silnik V8, pisk opon, zderzenia)
+├── tests/                        # Testy fizyki, geometrii i wizualizacji
 ├── tools/
+│   ├── crash-fixture.mjs         # Scenariusze pomiarowe bez renderowania
+│   ├── validate-crashes.mjs      # Raport JSON z 11 prób
 │   └── frames_to_mp4.m           # Natywny koder H.264 MP4 (macOS AVFoundation, faststart)
 ├── assets/
 │   ├── bmw_m3/                   # Model glTF BMW M3 (E92 GTS) + tekstury + license.txt (CC-BY-4.0)
 │   ├── env/                      # 4 mapy 2K HDRI CC0 z Poly Haven (day, sunset, night, studio)
 │   └── pbr/                      # Tekstury PBR CC0 z Poly Haven (asphalt_02, concrete_floor_02)
 ├── vendor/                       # Three.js r170 + moduły JSM (GLTFLoader, RGBELoader, Bloom, Reflector)
-├── docs/                         # Dokumentacja architektury i zrzuty podglądowe
+├── docs/                         # Architektura, raporty z prób i plan prac
 ├── LICENSE                       # Licencja MIT dla kodu źródłowego
 └── THIRD_PARTY_NOTICES.md        # Pełne atrybucje zasobów 3D, HDRI, PBR i bibliotek
 ```

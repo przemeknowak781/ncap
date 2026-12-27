@@ -4,19 +4,16 @@
 export const SCENARIOS = {
   'crash-compare': {
     id: 'crash-compare',
-    title: 'Zderzenie: 50 vs 90 km/h (Test Euro NCAP)',
-    desc: 'Energia uderzenia rośnie z kwadratem prędkości (E_k ∝ v²): przy 90 km/h jest aż 3,24× większa niż przy 50 km/h! Wybierz prędkość testu lub rozpędź się ręcznie.',
+    title: 'Zderzenie 50 vs 90 km/h · wybór bariery',
+    desc: 'Pod prędkościomierzem wybierz barierę sztywną lub podatną. Przy 40% pokrycia uderza lewa strona auta.',
     showOffsetToggle: true,
-    actions: [
-      { label: 'Test 30 km/h', speed: 30, style: '' },
-      { label: 'Test 50 km/h (Miasto)', speed: 50, style: '' },
-      { label: 'Test 70 km/h', speed: 70, style: 'warn' },
-      { label: 'Test 90 km/h (Trasa)', speed: 90, style: 'danger' },
-      { label: 'Test 120 km/h', speed: 120, style: 'danger' },
-    ],
+    actions: [30, 50, 56, 40 * 1.609344, 70, 90, 120].map(speed => ({
+      label: speed.toLocaleString('pl-PL', { maximumFractionDigits: 1 }) + ' km/h',
+      speed, style: speed >= 90 ? 'danger' : speed >= 70 ? 'warn' : '',
+    })),
     build(world, car, opts = {}) {
       world.clearScenario();
-      const offsetMode = !!opts.offsetBarrier;
+      const offsetMode = opts.offsetBarrier || opts.honeycomb;
 
       // Test corridor road
       world.addRoadMarkings(0, -40, 80, 10, true);
@@ -27,11 +24,14 @@ export const SCENARIOS = {
         }
       }
 
-      // Massive Euro NCAP Concrete Crash Barrier at z = 66m
+      // Rigid concrete barrier at z = 66m
       if (offsetMode) {
         // 40% Frontal Offset Barrier (left side of car strikes rigid block!)
-        world.addConcreteBarrier(1.45, 67.2, 2.7, 2.2, 2.4, true, 'wall');
-        world.addSignboard(-2.6, 65.5, 'OFFSET 40%', '#7c2d12', '#fef3c7', '#f97316');
+        const edge = 0.1 * 1.84;
+        const backing = 66 + (opts.honeycomb ? 0.54 : 0);
+        world.addConcreteBarrier(1.35 + edge, backing + 1.2, 2.7, 2.2, 2.4, true, 'wall');
+        if (opts.honeycomb) world.addHoneycomb(edge, backing);
+        world.addSignboard(-2.6, 65.5, opts.honeycomb ? '40% HONEYCOMB' : 'OFFSET 40%', '#7c2d12', '#fef3c7', '#f97316');
       } else {
         world.addConcreteBarrier(0, 67.2, 10.0, 2.4, 2.4, true, 'wall');
       }
