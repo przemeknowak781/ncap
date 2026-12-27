@@ -9,7 +9,7 @@ namespace KineticMech
 
 	static void AppendBoxSim(FDeformTemplatePart& Part, double Cx, double Cy, double Cz, double W, double H, double D, int32 SegX = 1, int32 SegY = 1, int32 SegZ = 1)
 	{
-		auto EmitFace = [&](const FVector3d& Origin, const FVector3d& UAxis, const FVector3d& VAxis, int32 Nu, int32 Nv)
+		auto EmitFace = [&](const FVector3d& Origin, const FVector3d& UAxis, const FVector3d& VAxis, int32 Nu, int32 Nv, bool bFlip)
 		{
 			const int32 Base = Part.RestPosSim.Num();
 			for (int32 J = 0; J <= Nv; ++J)
@@ -31,20 +31,28 @@ namespace KineticMech
 					const int32 B = A + 1;
 					const int32 C = A + Stride;
 					const int32 DIdx = C + 1;
-					// Front-facing UE CW winding
-					Part.Indices.Add(A); Part.Indices.Add(C); Part.Indices.Add(B);
-					Part.Indices.Add(B); Part.Indices.Add(C); Part.Indices.Add(DIdx);
+					if (!bFlip)
+					{
+						Part.Indices.Add(A); Part.Indices.Add(C); Part.Indices.Add(B);
+						Part.Indices.Add(B); Part.Indices.Add(C); Part.Indices.Add(DIdx);
+					}
+					else
+					{
+						Part.Indices.Add(A); Part.Indices.Add(B); Part.Indices.Add(C);
+						Part.Indices.Add(B); Part.Indices.Add(DIdx); Part.Indices.Add(C);
+					}
 				}
 			}
 		};
 
 		const FVector3d Mn(Cx - W * 0.5, Cy - H * 0.5, Cz - D * 0.5);
-		EmitFace(FVector3d(Mn.X, Mn.Y + H, Mn.Z), FVector3d(W, 0, 0), FVector3d(0, 0, D), SegX, SegZ);
-		EmitFace(FVector3d(Mn.X, Mn.Y, Mn.Z + D), FVector3d(W, 0, 0), FVector3d(0, 0, -D), SegX, SegZ);
-		EmitFace(FVector3d(Mn.X, Mn.Y, Mn.Z + D), FVector3d(W, 0, 0), FVector3d(0, H, 0), SegX, SegY);
-		EmitFace(FVector3d(Mn.X + W, Mn.Y, Mn.Z), FVector3d(-W, 0, 0), FVector3d(0, H, 0), SegX, SegY);
-		EmitFace(FVector3d(Mn.X + W, Mn.Y, Mn.Z + D), FVector3d(0, 0, -D), FVector3d(0, H, 0), SegZ, SegY);
-		EmitFace(FVector3d(Mn.X, Mn.Y, Mn.Z), FVector3d(0, 0, D), FVector3d(0, H, 0), SegZ, SegY);
+		// Verified outward UE CW winding on all 6 faces after SimToUE reflection
+		EmitFace(FVector3d(Mn.X, Mn.Y + H, Mn.Z), FVector3d(W, 0, 0), FVector3d(0, 0, D), SegX, SegZ, false);   // +Y Top
+		EmitFace(FVector3d(Mn.X, Mn.Y, Mn.Z + D), FVector3d(W, 0, 0), FVector3d(0, 0, -D), SegX, SegZ, false);  // -Y Bottom
+		EmitFace(FVector3d(Mn.X, Mn.Y, Mn.Z + D), FVector3d(W, 0, 0), FVector3d(0, H, 0), SegX, SegY, true);    // +Z Front
+		EmitFace(FVector3d(Mn.X + W, Mn.Y, Mn.Z), FVector3d(-W, 0, 0), FVector3d(0, H, 0), SegX, SegY, true);   // -Z Back
+		EmitFace(FVector3d(Mn.X + W, Mn.Y, Mn.Z + D), FVector3d(0, 0, -D), FVector3d(0, H, 0), SegZ, SegY, true); // +X Left
+		EmitFace(FVector3d(Mn.X, Mn.Y, Mn.Z), FVector3d(0, 0, D), FVector3d(0, H, 0), SegZ, SegY, true);        // -X Right
 	}
 
 	static void AppendTubeSim(FDeformTemplatePart& Part, int32 RadialSegs, int32 HeightSegs, double Radius, double Length, bool bAlongX)
@@ -79,8 +87,16 @@ namespace KineticMech
 				const int32 B = A + 1;
 				const int32 C = A + Stride;
 				const int32 D = C + 1;
-				Part.Indices.Add(A); Part.Indices.Add(C); Part.Indices.Add(B);
-				Part.Indices.Add(B); Part.Indices.Add(C); Part.Indices.Add(D);
+				if (bAlongX)
+				{
+					Part.Indices.Add(A); Part.Indices.Add(B); Part.Indices.Add(C);
+					Part.Indices.Add(B); Part.Indices.Add(D); Part.Indices.Add(C);
+				}
+				else
+				{
+					Part.Indices.Add(A); Part.Indices.Add(C); Part.Indices.Add(B);
+					Part.Indices.Add(B); Part.Indices.Add(C); Part.Indices.Add(D);
+				}
 			}
 		}
 	}
@@ -376,11 +392,12 @@ namespace KineticMech
 		if (TireMat) WheelComp->SetMaterial(0, TireMat);
 	}
 
-	void UpdateFlattenedTire(FWheelVisualState& State, const FSoftWheel& W, UProceduralMeshComponent* WheelComp)
+	void UpdateFlattenedTire(FWheelVisualState& State, const FSoftWheel& W, double LoadSquash, UProceduralMeshComponent* WheelComp)
 	{
 		if (!WheelComp || State.TireRestPosSim.Num() == 0) return;
 
-		if (W.Pressure >= 0.999 || !W.bGrounded)
+		const bool bNeedsDeform = (W.Pressure < 0.999 && W.bGrounded) || (LoadSquash > 0.002);
+		if (!bNeedsDeform)
 		{
 			if (State.bTireFlattened)
 			{
@@ -404,12 +421,16 @@ namespace KineticMech
 		for (int32 I = 0; I < N; ++I)
 		{
 			const FVector3d& R = State.TireRestPosSim[I];
+			// Down = vertical projection along -Up in non-spinning wheel frame (stays pinned on road while wheel spins!)
 			const double Down = R.Z * S - R.Y * C;
-			const double Squash = FMath::Max(0.0, Down - W.Radius - 0.004);
+			const double FlatSquash = (W.Pressure < 0.999 && W.bGrounded) ? FMath::Max(0.0, Down - W.Radius - 0.004) : 0.0;
+			// Non-spinning vertical load squash (exact match to squash.scale.y = 1 - load without squashing rim!)
+			const double VerticalSquash = Down * LoadSquash;
+			const double TotalLift = FlatSquash + VerticalSquash;
 			const double Wall = Sat((Down - 0.22) / 0.075);
 			const double SignX = (R.X + 0.04 * W.Side) >= 0.0 ? 1.0 : -1.0;
 			const double Bulge = (1.0 - W.Pressure) * Wall * SignX * 0.023;
-			State.TireOutPosUE[I] = SimToUE(R.X + Bulge, R.Y + C * Squash, R.Z - S * Squash);
+			State.TireOutPosUE[I] = SimToUE(R.X + Bulge, R.Y + C * TotalLift, R.Z - S * TotalLift);
 		}
 		RecomputeSmoothNormalsUE(State.TireOutPosUE, State.TireIndicesUE, State.TireOutNormUE);
 		TArray<FProcMeshTangent> EmptyTan;
@@ -455,20 +476,30 @@ namespace KineticMech
 		WheelComp->UpdateMeshSection_LinearColor(1, State.RimOutPosUE, State.RimOutNormUE, State.RimUVs, State.RimColors, EmptyTan);
 	}
 
-	void BuildCaliperMesh(UProceduralMeshComponent* CaliperComp, double Side, UMaterialInterface* CaliperMat)
+	void BuildCaliperMesh(UProceduralMeshComponent* CaliperComp, double Side, bool bIsFront, UMaterialInterface* CaliperMat)
 	{
 		if (!CaliperComp) return;
 		CaliperComp->ClearAllMeshSections();
 		FDeformTemplatePart Cal;
-		// 6-piston M brake caliper positioned cleanly inboard at rear of rotor (-0.155 m along Z)
+		// Exact WheelDetail.js / CarVisuals.js 6-piston M brake caliper pose:
+		// Front wheels sit aft of hub (-0.153m), rear wheels sit forward (+0.153m), y = +0.036m, tilted ±0.23 rad!
 		const double Sx = Side * 0.046;
-		AppendBoxSim(Cal, Sx, 0.0, -0.155, 0.072, 0.188, 0.058, 1, 1, 1);
-		AppendBoxSim(Cal, Sx + Side * 0.024, 0.0, -0.155, 0.020, 0.160, 0.044, 1, 1, 1);
+		const double ZPos = bIsFront ? -0.153 : 0.153;
+		const double Tilt = bIsFront ? 0.23 : -0.23;
+		AppendBoxSim(Cal, Sx, 0.0, 0.0, 0.072, 0.188, 0.058, 1, 1, 1);
+		AppendBoxSim(Cal, Sx + Side * 0.024, 0.0, 0.0, 0.022, 0.160, 0.044, 1, 1, 1);
 
+		const double Ct = FMath::Cos(Tilt), St = FMath::Sin(Tilt);
 		const int32 N = Cal.RestPosSim.Num();
 		Cal.OutPosUE.SetNumUninitialized(N);
-		Cal.Colors.Init(FLinearColor(0.85f, 0.08f, 0.06f, 1.f), N);
-		for (int32 I = 0; I < N; ++I) Cal.OutPosUE[I] = SimToUE(Cal.RestPosSim[I].X, Cal.RestPosSim[I].Y, Cal.RestPosSim[I].Z);
+		Cal.Colors.Init(FLinearColor(0.85f, 0.06f, 0.04f, 1.f), N);
+		for (int32 I = 0; I < N; ++I)
+		{
+			const FVector3d& P = Cal.RestPosSim[I];
+			const double Ry = P.Y * Ct - P.Z * St + 0.036;
+			const double Rz = P.Y * St + P.Z * Ct + ZPos;
+			Cal.OutPosUE[I] = SimToUE(P.X, Ry, Rz);
+		}
 		RecomputeSmoothNormalsUE(Cal.OutPosUE, Cal.Indices, Cal.OutNormUE);
 
 		TArray<FProcMeshTangent> EmptyTan;

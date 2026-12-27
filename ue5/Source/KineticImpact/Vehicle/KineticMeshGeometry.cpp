@@ -391,16 +391,16 @@ namespace KineticGeo
 		for (auto& Pair : BoundsMap)
 		{
 			FCompBounds& B = Pair.Value;
-			const double MidX = 0.5 * (B.X0 + B.X1);
-			if (B.Z0 > 0.45 && B.Z1 > 1.75 && B.Y0 > 0.58 && B.Y1 < 1.14 && FMath::Abs(MidX) < 0.25 && (B.X1 - B.X0) > 0.60)
+			// Exact BodyPanels.js thresholds (valid to the millimeter with exact glTF-to-JS alignment!)
+			if (B.Z0 > 0.70 && B.Z1 > 2.05 && B.Y0 > 0.68 && B.Y1 < 1.01)
 			{
 				B.Panel = EClassifiedPanel::Hood;
 			}
-			else if (bIsCab001 && B.Z0 > -0.65 && B.Z1 < 0.25 && B.Y0 > 0.28 && B.Y1 < 1.15 && (B.X0 > 0.08 || B.X1 < -0.08))
+			else if (bIsCab001 && B.Z0 > -0.57 && B.Z1 < 0.18 && B.Y0 > 0.32 && B.Y1 < 1.12 && (B.X0 > 0.1 || B.X1 < -0.1))
 			{
 				B.Panel = EClassifiedPanel::Seat;
 			}
-			else if (bIsExt && B.Z0 > -0.75 && B.Z1 < 0.85 && B.Y0 > 0.25 && B.Y1 < 1.15 && (B.X0 > 0.62 || B.X1 < -0.62))
+			else if (bIsExt && B.Z0 > -0.65 && B.Z1 < 0.78 && B.Y0 > 0.30 && B.Y1 < 1.11 && (B.X0 > 0.66 || B.X1 < -0.66))
 			{
 				B.Panel = B.X0 > 0.0 ? EClassifiedPanel::DoorFL : EClassifiedPanel::DoorFR;
 			}
@@ -413,7 +413,7 @@ namespace KineticGeo
 			if (OutFacePanels[T] == EClassifiedPanel::Hood) bFoundHood = true;
 		}
 
-		// Fallback if UE Interchange merged hood seams with adjacent cowl/fender vertices
+		// Safety fallback only if Interchange merged hood seams with cowl/fender vertices
 		if (bIsExt && !bFoundHood)
 		{
 			for (int32 T = 0; T < NumTris; ++T)
@@ -423,7 +423,7 @@ namespace KineticGeo
 				const int32 I1 = Indices.Num() > 0 ? static_cast<int32>(Indices[T * 3 + 1]) : (T * 3 + 1);
 				const int32 I2 = Indices.Num() > 0 ? static_cast<int32>(Indices[T * 3 + 2]) : (T * 3 + 2);
 				const FVector3d C = (LocalPositions[I0] + LocalPositions[I1] + LocalPositions[I2]) / 3.0;
-				if (C.Z > 0.74 && C.Z < 2.12 && C.Y > 0.72 && C.Y < 1.04 && FMath::Abs(C.X) < 0.73)
+				if (C.Z > 0.72 && C.Z < 2.15 && C.Y > 0.70 && C.Y < 1.02 && FMath::Abs(C.X) < 0.74)
 				{
 					OutFacePanels[T] = EClassifiedPanel::Hood;
 				}

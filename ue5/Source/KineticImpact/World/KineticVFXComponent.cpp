@@ -1,6 +1,7 @@
 #include "KineticVFXComponent.h"
 #include "Physics/KineticSoftBodyCar.h"
 #include "Physics/KineticPhysicsWorld.h"
+#include "Components/PointLightComponent.h"
 #include "ProceduralMeshComponent.h"
 
 using namespace KineticSim;
@@ -58,6 +59,41 @@ void UKineticVFXComponent::InitializeVFX(AActor* OwnerActor)
 	CoolantPuddleMesh = MakeProcComp(TEXT("VFX_CoolantPuddleMesh"), false);
 	SkidmarkMesh      = MakeProcComp(TEXT("VFX_SkidmarkMesh"), false);
 
+	// 1. Dynamic Lumen Impact Spark Flash Light (amber-gold flickering candela burst)
+	ImpactFlashLight = NewObject<UPointLightComponent>(OwnerActor, TEXT("VFX_ImpactFlashLight"));
+	ImpactFlashLight->RegisterComponent();
+	ImpactFlashLight->AttachToComponent(this, FAttachmentTransformRules::KeepWorldTransform);
+	ImpactFlashLight->SetUsingAbsoluteLocation(true);
+	ImpactFlashLight->SetUsingAbsoluteRotation(true);
+	ImpactFlashLight->SetMobility(EComponentMobility::Movable);
+	ImpactFlashLight->SetIntensityUnits(ELightUnits::Candelas);
+	ImpactFlashLight->SetIntensity(0.f);
+	ImpactFlashLight->SetAttenuationRadius(650.f);
+	ImpactFlashLight->SetSourceRadius(14.f);
+	ImpactFlashLight->SetSoftSourceRadius(24.f);
+	ImpactFlashLight->bUseTemperature = true;
+	ImpactFlashLight->SetTemperature(2600.f);
+	ImpactFlashLight->SetLightColor(FLinearColor(1.0f, 0.74f, 0.34f), true);
+	ImpactFlashLight->SetCastShadows(false);
+	ImpactFlashLight->SetVisibility(false);
+
+	// 2. Dynamic Red Brake-Light Glow Light (soft crimson asphalt illumination behind taillights)
+	BrakeGlowLight = NewObject<UPointLightComponent>(OwnerActor, TEXT("VFX_BrakeGlowLight"));
+	BrakeGlowLight->RegisterComponent();
+	BrakeGlowLight->AttachToComponent(this, FAttachmentTransformRules::KeepWorldTransform);
+	BrakeGlowLight->SetUsingAbsoluteLocation(true);
+	BrakeGlowLight->SetUsingAbsoluteRotation(true);
+	BrakeGlowLight->SetMobility(EComponentMobility::Movable);
+	BrakeGlowLight->SetIntensityUnits(ELightUnits::Candelas);
+	BrakeGlowLight->SetIntensity(0.f);
+	BrakeGlowLight->SetAttenuationRadius(420.f);
+	BrakeGlowLight->SetSourceRadius(36.f);
+	BrakeGlowLight->SetSoftSourceRadius(44.f);
+	BrakeGlowLight->bUseTemperature = false;
+	BrakeGlowLight->SetLightColor(FLinearColor(1.0f, 0.04f, 0.02f), true);
+	BrakeGlowLight->SetCastShadows(false);
+	BrakeGlowLight->SetVisibility(false);
+
 	// Pre-allocate skidmark buffer
 	SkidVerts.Init(FVector(0, 0, -5000), MaxSkidQuads * 4);
 	SkidNorms.Init(FVector::UpVector, MaxSkidQuads * 4);
@@ -83,10 +119,10 @@ void UKineticVFXComponent::BuildPuddleQuad()
 {
 	if (!CoolantPuddleMesh) return;
 	TArray<FVector> V = {
-		FVector(-112.f, -112.f, 0.f),
-		FVector( 112.f, -112.f, 0.f),
-		FVector( 112.f,  112.f, 0.f),
-		FVector(-112.f,  112.f, 0.f)
+		FVector(-118.f, -118.f, 0.f),
+		FVector( 118.f, -118.f, 0.f),
+		FVector( 118.f,  118.f, 0.f),
+		FVector(-118.f,  118.f, 0.f)
 	};
 	TArray<int32> T = { 0, 2, 1, 0, 3, 2 };
 	TArray<FVector> N = { FVector::UpVector, FVector::UpVector, FVector::UpVector, FVector::UpVector };
@@ -108,6 +144,20 @@ void UKineticVFXComponent::ClearAll()
 	DebrisCursor = 0;
 	GlassDebrisCursor = 0;
 
+	SimVFXTime = 0.0;
+	ImpactFlashTimer = 0.0;
+	ImpactFlashPeakIntensity = 0.0;
+	if (ImpactFlashLight)
+	{
+		ImpactFlashLight->SetIntensity(0.f);
+		ImpactFlashLight->SetVisibility(false);
+	}
+	if (BrakeGlowLight)
+	{
+		BrakeGlowLight->SetIntensity(0.f);
+		BrakeGlowLight->SetVisibility(false);
+	}
+
 	bPuddleAnchored = false;
 	PuddleRadius = 0.0;
 	if (CoolantPuddleMesh) CoolantPuddleMesh->SetVisibility(false);
@@ -127,43 +177,76 @@ void UKineticVFXComponent::ClearAll()
 
 void UKineticVFXComponent::EmitSparkBurst(const FVector3d& SimPos, double Intensity, int32 Count, double BaseVx, double BaseVz, bool bIsScrape)
 {
+	// Trigger balanced dynamic Lumen amber-gold spark flash pulse on strong impacts/scrapes
+	if (Intensity > 0.25 && ImpactFlashLight)
+	{
+		const double NormInt = FMath::Clamp((Intensity - 0.25) / 0.75, 0.18, 1.0);
+		const double TargetPeak = (bIsScrape ? 9500.0 : 22000.0) * NormInt;
+		if (TargetPeak >= ImpactFlashPeakIntensity * 0.50 || ImpactFlashTimer <= 0.025)
+		{
+			ImpactFlashPosUE = SimToUE(SimPos.X, FMath::Max(0.16, SimPos.Y + 0.14), SimPos.Z);
+			ImpactFlashPeakIntensity = FMath::Clamp(FMath::Max(TargetPeak, ImpactFlashPeakIntensity * 0.65), 4000.0, 24000.0);
+			ImpactFlashDuration = bIsScrape ? 0.088 : 0.112;
+			ImpactFlashTimer = ImpactFlashDuration;
+			ImpactFlashLight->SetWorldLocation(ImpactFlashPosUE);
+			ImpactFlashLight->SetTemperature(2600.f);
+			ImpactFlashLight->SetAttenuationRadius(520.f);
+			ImpactFlashLight->SetIntensity(static_cast<float>(ImpactFlashPeakIntensity));
+			ImpactFlashLight->SetVisibility(true);
+		}
+	}
+
 	int32 Spawned = 0;
 	const double BaseSpd = FMath::Sqrt(BaseVx * BaseVx + BaseVz * BaseVz);
+	const int32 TotalToSpawn = bIsScrape ? Count : FMath::Min(Count + FMath::CeilToInt(Count * 0.28), 96);
 
-	for (int32 I = 0; I < MaxSparks && Spawned < Count; ++I)
+	for (int32 I = 0; I < MaxSparks && Spawned < TotalToSpawn; ++I)
 	{
 		FSparkParticle& S = Sparks[I];
 		if (S.bActive) continue;
 
+		const bool bEmber = (!bIsScrape && Spawned >= Count);
 		S.bActive = true;
-		S.bHasSplit = false;
-		S.Pos.X = SimPos.X + FMath::FRandRange(-0.11f, 0.11f);
-		S.Pos.Y = FMath::Max(0.035, SimPos.Y + FMath::FRandRange(0.f, bIsScrape ? 0.06f : 0.14f));
-		S.Pos.Z = SimPos.Z + FMath::FRandRange(-0.11f, 0.11f);
+		S.bHasSplit = bEmber;
+		S.bIsEmber = bEmber;
+		S.Pos.X = SimPos.X + FMath::FRandRange(-0.12f, 0.12f);
+		S.Pos.Y = FMath::Max(0.035, SimPos.Y + FMath::FRandRange(0.f, bIsScrape ? 0.07f : 0.16f));
+		S.Pos.Z = SimPos.Z + FMath::FRandRange(-0.12f, 0.12f);
 
-		if (bIsScrape)
+		if (bEmber)
+		{
+			// Secondary lingering hot amber/crimson ember shower
+			const double Spd = FMath::FRandRange(1.8f, 7.2f) * (0.45 + Intensity * 0.55);
+			const double Ang = FMath::FRandRange(0.f, UE_TWO_PI);
+			S.Vel.X = BaseVx * 0.18 + FMath::Cos(Ang) * Spd;
+			S.Vel.Y = 1.6 + FMath::FRandRange(0.f, 4.4f) * Intensity;
+			S.Vel.Z = BaseVz * 0.18 + FMath::Sin(Ang) * Spd;
+			S.MaxLife = FMath::FRandRange(0.45f, 0.96f);
+			S.Thickness = FMath::FRandRange(0.015f, 0.026f);
+		}
+		else if (bIsScrape)
 		{
 			const double BackX = BaseSpd > 0.8 ? -BaseVx / BaseSpd : FMath::FRandRange(-0.5f, 0.5f);
 			const double BackZ = BaseSpd > 0.8 ? -BaseVz / BaseSpd : FMath::FRandRange(-0.5f, 0.5f);
-			const double EjectSpd = FMath::FRandRange(5.5f, 16.5f) * (0.55 + Intensity * 0.6);
-			const double Spread = FMath::FRandRange(-0.36f, 0.36f);
+			const double EjectSpd = FMath::FRandRange(6.2f, 18.0f) * (0.55 + Intensity * 0.65);
+			const double Spread = FMath::FRandRange(-0.34f, 0.34f);
 			const double DirX = BackX * FMath::Cos(Spread) - BackZ * FMath::Sin(Spread);
 			const double DirZ = BackX * FMath::Sin(Spread) + BackZ * FMath::Cos(Spread);
 			S.Vel.X = BaseVx * 0.22 + DirX * EjectSpd;
-			S.Vel.Y = 0.22 + FMath::FRandRange(0.f, 1.35f) * FMath::Min(1.1, Intensity);
+			S.Vel.Y = 0.24 + FMath::FRandRange(0.f, 1.45f) * FMath::Min(1.15, Intensity);
 			S.Vel.Z = BaseVz * 0.22 + DirZ * EjectSpd;
-			S.MaxLife = FMath::FRandRange(0.22f, 0.52f);
-			S.Thickness = FMath::FRandRange(0.015f, 0.027f);
+			S.MaxLife = FMath::FRandRange(0.24f, 0.56f);
+			S.Thickness = FMath::FRandRange(0.016f, 0.029f);
 		}
 		else
 		{
-			const double Spd = FMath::FRandRange(4.8f, 18.0f) * (0.5 + Intensity * 0.65);
+			const double Spd = FMath::FRandRange(5.6f, 20.5f) * (0.52 + Intensity * 0.68);
 			const double Ang = FMath::FRandRange(0.f, UE_TWO_PI);
 			S.Vel.X = BaseVx * 0.25 + FMath::Cos(Ang) * Spd;
-			S.Vel.Y = 1.1 + FMath::FRandRange(0.f, 4.8f) * Intensity;
+			S.Vel.Y = 1.25 + FMath::FRandRange(0.f, 5.2f) * Intensity;
 			S.Vel.Z = BaseVz * 0.25 + FMath::Sin(Ang) * Spd;
-			S.MaxLife = FMath::FRandRange(0.26f, 0.64f);
-			S.Thickness = FMath::FRandRange(0.018f, 0.034f);
+			S.MaxLife = FMath::FRandRange(0.28f, 0.68f);
+			S.Thickness = FMath::FRandRange(0.020f, 0.036f);
 		}
 		S.Life = S.MaxLife;
 		++Spawned;
@@ -172,20 +255,23 @@ void UKineticVFXComponent::EmitSparkBurst(const FVector3d& SimPos, double Intens
 
 void UKineticVFXComponent::SpawnSecondaryBounceSpark(const FVector3d& Pos, const FVector3d& Vel)
 {
-	for (int32 I = 0; I < MaxSparks; ++I)
+	int32 Spawned = 0;
+	const int32 FragCount = 2;
+	for (int32 I = 0; I < MaxSparks && Spawned < FragCount; ++I)
 	{
 		FSparkParticle& S = Sparks[I];
 		if (S.bActive) continue;
 		S.bActive = true;
 		S.bHasSplit = true;
+		S.bIsEmber = (Spawned == 1);
 		S.Pos = Pos;
-		S.Vel.X = Vel.X * FMath::FRandRange(0.55f, 0.90f) + FMath::FRandRange(-1.6f, 1.6f);
-		S.Vel.Y = FMath::Abs(Vel.Y) * FMath::FRandRange(0.35f, 0.80f) + 0.35;
-		S.Vel.Z = Vel.Z * FMath::FRandRange(0.55f, 0.90f) + FMath::FRandRange(-1.6f, 1.6f);
-		S.MaxLife = FMath::FRandRange(0.12f, 0.26f);
+		S.Vel.X = Vel.X * FMath::FRandRange(0.48f, 0.88f) + FMath::FRandRange(-2.2f, 2.2f);
+		S.Vel.Y = FMath::Abs(Vel.Y) * FMath::FRandRange(0.32f, 0.76f) + FMath::FRandRange(0.45f, 1.35f);
+		S.Vel.Z = Vel.Z * FMath::FRandRange(0.48f, 0.88f) + FMath::FRandRange(-2.2f, 2.2f);
+		S.MaxLife = S.bIsEmber ? FMath::FRandRange(0.22f, 0.42f) : FMath::FRandRange(0.14f, 0.30f);
 		S.Life = S.MaxLife;
-		S.Thickness = 0.012;
-		return;
+		S.Thickness = S.bIsEmber ? 0.014 : 0.013;
+		++Spawned;
 	}
 }
 
@@ -198,7 +284,8 @@ void UKineticVFXComponent::EmitCloud(
 	const FLinearColor& Color,
 	double MaxOpacity,
 	double Buoyancy,
-	double Drag)
+	double Drag,
+	double CurlAmp)
 {
 	for (int32 I = 0; I < MaxClouds; ++I)
 	{
@@ -212,11 +299,13 @@ void UKineticVFXComponent::EmitCloud(
 		C.SizeStart = SizeStart;
 		C.SizeEnd = SizeEnd;
 		C.Rot = FMath::FRandRange(0.f, UE_TWO_PI);
-		C.VRot = FMath::FRandRange(-0.85f, 0.85f);
+		C.VRot = FMath::FRandRange(-0.92f, 0.92f);
 		C.Color = Color;
 		C.MaxOpacity = MaxOpacity;
 		C.Buoyancy = Buoyancy;
 		C.Drag = Drag;
+		C.CurlAmp = CurlAmp;
+		C.CurlPhase = FMath::FRandRange(0.f, UE_TWO_PI);
 		return;
 	}
 }
@@ -245,7 +334,7 @@ void UKineticVFXComponent::EmitDebrisBurst(const FVector3d& SimPos, double Inten
 
 	if (bIsGlass)
 	{
-		const int32 Count = bIsTempered ? 48 : 22;
+		const int32 Count = bIsTempered ? 54 : 26;
 		for (int32 K = 0; K < Count; ++K)
 		{
 			FDebrisShard& D = GlassDebris[GlassDebrisCursor];
@@ -253,22 +342,27 @@ void UKineticVFXComponent::EmitDebrisBurst(const FVector3d& SimPos, double Inten
 			D.bActive = true;
 			D.bSettled = false;
 			D.Pos = FVector3d(
-				SimPos.X + FMath::FRandRange(-0.25f, 0.25f),
+				SimPos.X + FMath::FRandRange(-0.26f, 0.26f),
 				SimPos.Y + FMath::FRandRange(-0.14f, 0.18f),
-				SimPos.Z + FMath::FRandRange(-0.32f, 0.32f));
-			const double Spd = bIsTempered ? FMath::FRandRange(2.2f, 8.0f) : FMath::FRandRange(3.2f, 11.4f);
+				SimPos.Z + FMath::FRandRange(-0.34f, 0.34f));
+			const double Spd = bIsTempered ? FMath::FRandRange(2.2f, 8.4f) : FMath::FRandRange(3.2f, 11.8f);
 			const double Ang = FMath::FRandRange(0.f, UE_TWO_PI);
-			D.Vel = FVector3d(BaseVx * 0.42 + FMath::Cos(Ang) * Spd, 0.8 + FMath::FRandRange(0.f, 4.2f), BaseVz * 0.42 + FMath::Sin(Ang) * Spd);
+			D.Vel = FVector3d(BaseVx * 0.42 + FMath::Cos(Ang) * Spd, 0.85 + FMath::FRandRange(0.f, 4.4f), BaseVz * 0.42 + FMath::Sin(Ang) * Spd);
 			D.Rot = FRotator(FMath::FRandRange(0.f, 360.f), FMath::FRandRange(0.f, 360.f), FMath::FRandRange(0.f, 360.f));
-			D.AngVel = FVector3d(FMath::FRandRange(-600.f, 600.f), FMath::FRandRange(-600.f, 600.f), FMath::FRandRange(-600.f, 600.f));
-			const double S = bIsTempered ? FMath::FRandRange(0.015f, 0.028f) : FMath::FRandRange(0.024f, 0.062f);
-			D.Scale = FVector3d(S, S * 0.45, S * FMath::FRandRange(0.7f, 1.2f));
-			D.Color = FMath::FRand() < 0.6f ? FLinearColor(0.84f, 0.94f, 1.0f, 0.78f) : FLinearColor(0.68f, 0.86f, 0.98f, 0.74f);
+			D.AngVel = FVector3d(FMath::FRandRange(-640.f, 640.f), FMath::FRandRange(-640.f, 640.f), FMath::FRandRange(-640.f, 640.f));
+			const double S = bIsTempered ? FMath::FRandRange(0.015f, 0.030f) : FMath::FRandRange(0.024f, 0.064f);
+			D.Scale = FVector3d(S, S * 0.48, S * FMath::FRandRange(0.75f, 1.30f));
+			const float TintRoll = FMath::FRand();
+			if (TintRoll < 0.50f)      D.Color = FLinearColor(0.88f, 0.96f, 1.0f, 0.84f);
+			else if (TintRoll < 0.82f) D.Color = FLinearColor(0.72f, 0.90f, 0.96f, 0.80f);
+			else                       D.Color = FLinearColor(0.95f, 0.99f, 1.0f, 0.88f);
+			D.BendAmount = 0.0f;
+			D.TwistAmount = 0.0f;
 		}
 		return;
 	}
 
-	const int32 Count = FMath::Clamp(FMath::CeilToInt(12.0 * Intensity), 4, 24);
+	const int32 Count = FMath::Clamp(FMath::CeilToInt(14.0 * Intensity), 5, 28);
 	for (int32 K = 0; K < Count; ++K)
 	{
 		FDebrisShard& D = Debris[DebrisCursor];
@@ -276,33 +370,61 @@ void UKineticVFXComponent::EmitDebrisBurst(const FVector3d& SimPos, double Inten
 		D.bActive = true;
 		D.bSettled = false;
 		D.Pos = FVector3d(
-			SimPos.X + FMath::FRandRange(-0.35f, 0.35f),
-			SimPos.Y + FMath::FRandRange(0.02f, 0.45f),
-			SimPos.Z + FMath::FRandRange(-0.30f, 0.30f));
-		const double Spd = FMath::FRandRange(3.5f, 12.5f) * FMath::Max(0.4, Intensity);
+			SimPos.X + FMath::FRandRange(-0.36f, 0.36f),
+			SimPos.Y + FMath::FRandRange(0.02f, 0.46f),
+			SimPos.Z + FMath::FRandRange(-0.32f, 0.32f));
+		const double Spd = FMath::FRandRange(3.6f, 13.0f) * FMath::Max(0.4, Intensity);
 		const double Ang = FMath::FRandRange(0.f, UE_TWO_PI);
-		D.Vel = FVector3d(BaseVx * 0.32 + FMath::Cos(Ang) * Spd, 1.8 + FMath::FRandRange(0.f, 5.2f) * Intensity, BaseVz * 0.32 + FMath::Sin(Ang) * Spd);
+		D.Vel = FVector3d(BaseVx * 0.32 + FMath::Cos(Ang) * Spd, 1.9 + FMath::FRandRange(0.f, 5.4f) * Intensity, BaseVz * 0.32 + FMath::Sin(Ang) * Spd);
 		D.Rot = FRotator(FMath::FRandRange(0.f, 360.f), FMath::FRandRange(0.f, 360.f), FMath::FRandRange(0.f, 360.f));
-		D.AngVel = FVector3d(FMath::FRandRange(-520.f, 520.f), FMath::FRandRange(-520.f, 520.f), FMath::FRandRange(-520.f, 520.f));
+		D.AngVel = FVector3d(FMath::FRandRange(-560.f, 560.f), FMath::FRandRange(-560.f, 560.f), FMath::FRandRange(-560.f, 560.f));
+		D.BendAmount = FMath::FRandRange(0.35f, 1.15f);
+		D.TwistAmount = FMath::FRandRange(-0.95f, 0.95f);
 
 		const float Roll = FMath::FRand();
-		if (Roll < 0.38f)
+		if (Roll < 0.40f)
 		{
-			// BMW M3 GTS Fire Orange paint splinter
-			D.Scale = FVector3d(FMath::FRandRange(0.035f, 0.11f), 0.012, FMath::FRandRange(0.025f, 0.075f));
-			D.Color = FLinearColor(0.86f, 0.19f, 0.02f, 1.0f);
+			// BMW M3 GTS Fire Orange twisted sheet-metal splinter
+			D.Scale = FVector3d(FMath::FRandRange(0.045f, 0.13f), FMath::FRandRange(0.010f, 0.018f), FMath::FRandRange(0.028f, 0.085f));
+			D.Color = FLinearColor(0.88f, 0.20f, 0.02f, 1.0f);
 		}
 		else if (Roll < 0.78f)
 		{
-			// Black ABS bumper / kidney grille splinter
-			D.Scale = FVector3d(FMath::FRandRange(0.055f, 0.16f), 0.018, FMath::FRandRange(0.020f, 0.055f));
-			D.Color = FLinearColor(0.05f, 0.06f, 0.08f, 1.0f);
+			// Black ABS bumper / kidney grille / carbon splitter splinter
+			D.Scale = FVector3d(FMath::FRandRange(0.060f, 0.17f), FMath::FRandRange(0.014f, 0.024f), FMath::FRandRange(0.022f, 0.058f));
+			D.Color = FLinearColor(0.05f, 0.055f, 0.07f, 1.0f);
 		}
 		else
 		{
-			// Brushed aluminum bracket / radiator fragment
-			D.Scale = FVector3d(FMath::FRandRange(0.025f, 0.055f), 0.018, FMath::FRandRange(0.020f, 0.045f));
-			D.Color = FLinearColor(0.68f, 0.72f, 0.78f, 1.0f);
+			// Brushed aluminum crash-rail / radiator fin fragment
+			D.Scale = FVector3d(FMath::FRandRange(0.032f, 0.072f), FMath::FRandRange(0.012f, 0.022f), FMath::FRandRange(0.022f, 0.050f));
+			D.Color = FLinearColor(0.72f, 0.76f, 0.82f, 1.0f);
+		}
+	}
+
+	// Kick up rich warm concrete/asphalt impact dust clouds on significant collisions
+	if (Intensity > 0.30)
+	{
+		const int32 DustCount = FMath::Clamp(FMath::CeilToInt(Intensity * 6.0), 2, 7);
+		for (int32 K = 0; K < DustCount; ++K)
+		{
+			const double Ang = FMath::FRandRange(0.f, UE_TWO_PI);
+			const double OutSpd = FMath::FRandRange(1.2f, 3.8f) * Intensity;
+			const bool bWarmConcrete = (K % 2 == 0);
+			EmitCloud(
+				FVector3d(
+					SimPos.X + FMath::FRandRange(-0.32f, 0.32f),
+					FMath::Max(0.14, SimPos.Y + FMath::FRandRange(-0.08f, 0.24f)),
+					SimPos.Z + FMath::FRandRange(-0.32f, 0.32f)),
+				FVector3d(
+					BaseVx * 0.16 + FMath::Cos(Ang) * OutSpd,
+					0.45 + FMath::FRandRange(0.f, 1.45f) * Intensity,
+					BaseVz * 0.16 + FMath::Sin(Ang) * OutSpd),
+				FMath::FRandRange(1.1f, 2.0f),
+				0.26, 1.65 + Intensity * 0.45,
+				bWarmConcrete ? FLinearColor(0.68f, 0.64f, 0.58f, 1.f) : FLinearColor(0.46f, 0.45f, 0.44f, 1.f),
+				FMath::Min(0.46, 0.26 + Intensity * 0.20),
+				0.32, 1.75, 0.55);
 		}
 	}
 }
@@ -313,7 +435,7 @@ void UKineticVFXComponent::EmitWheelFX(int32 WheelIdx, const FSoftWheel& W, cons
 	const FSoftNode& Wn = Car.Nodes[W.NodeIndex];
 	const double GroundY = World.GetGroundHeight(Wn.X, Wn.Z) + 0.022;
 
-	// 1. Skidmarks & tire smoke
+	// 1. Skidmarks & billowing tire burnout smoke
 	if (W.bGrounded && !W.bDetached && W.SkidIntensity > 0.22)
 	{
 		const FVector3d Cur(Wn.X, GroundY, Wn.Z);
@@ -342,16 +464,18 @@ void UKineticVFXComponent::EmitWheelFX(int32 WheelIdx, const FSoftWheel& W, cons
 			bHasPrevWheel[WheelIdx] = true;
 		}
 
-		if (FMath::FRand() < W.SkidIntensity * 0.55)
+		if (FMath::FRand() < W.SkidIntensity * 0.68)
 		{
 			const bool bGravel = (W.Surface.Type == ESurfaceType::Gravel);
+			const bool bHeavyBurnout = (W.SkidIntensity > 0.65);
 			EmitCloud(
-				FVector3d(Wn.X + FMath::FRandRange(-0.09f, 0.09f), GroundY + 0.14, Wn.Z + FMath::FRandRange(-0.09f, 0.09f)),
-				FVector3d(Wn.Vx * 0.15 + FMath::FRandRange(-0.55f, 0.55f), 0.55 + FMath::FRandRange(0.f, 0.6f), Wn.Vz * 0.15 + FMath::FRandRange(-0.55f, 0.55f)),
-				FMath::FRandRange(1.0f, 1.6f),
-				0.26, 1.35,
-				bGravel ? FLinearColor(0.55f, 0.48f, 0.38f, 1.f) : FLinearColor(0.86f, 0.88f, 0.92f, 1.f),
-				0.38 * W.SkidIntensity, 0.45, 1.8);
+				FVector3d(Wn.X + FMath::FRandRange(-0.12f, 0.12f), GroundY + 0.15, Wn.Z + FMath::FRandRange(-0.12f, 0.12f)),
+				FVector3d(Wn.Vx * 0.14 + FMath::FRandRange(-0.75f, 0.75f), 0.62 + FMath::FRandRange(0.f, bHeavyBurnout ? 0.85f : 0.55f), Wn.Vz * 0.14 + FMath::FRandRange(-0.75f, 0.75f)),
+				FMath::FRandRange(1.15f, 1.95f),
+				0.26, bHeavyBurnout ? 1.75 : 1.40,
+				bGravel ? FLinearColor(0.56f, 0.49f, 0.39f, 1.f) : FLinearColor(0.88f, 0.90f, 0.94f, 1.f),
+				FMath::Min(0.46, 0.42 * W.SkidIntensity),
+				0.52, 1.65, 0.62);
 		}
 	}
 	else
@@ -371,7 +495,7 @@ void UKineticVFXComponent::EmitWheelFX(int32 WheelIdx, const FSoftWheel& W, cons
 				FMath::FRandRange(0.65f, 1.1f),
 				0.28, bAqua ? 1.55 : 0.95,
 				FLinearColor(0.80f, 0.90f, 0.98f, 1.f),
-				bAqua ? 0.38 : 0.24, -0.5, 2.2);
+				bAqua ? 0.38 : 0.24, -0.5, 2.2, 0.25);
 		}
 		if (FMath::FRand() < W.WaterIntensity * (bAqua ? 0.85 : 0.40))
 		{
@@ -383,74 +507,192 @@ void UKineticVFXComponent::EmitWheelFX(int32 WheelIdx, const FSoftWheel& W, cons
 void UKineticVFXComponent::SeedShowcaseCrashFX(const FKineticSoftBodyCar& Car, const FKineticPhysicsWorld& World)
 {
 	const FCarBasis& B = Car.Basis;
-	const double Cx = B.Pos.X + B.Forward.X * 1.45;
-	const double Cz = B.Pos.Z + B.Forward.Z * 1.45;
+	const double Cx = B.Pos.X + B.Forward.X * 1.48;
+	const double Cz = B.Pos.Z + B.Forward.Z * 1.48;
 
-	// 52 settled paint/bumper/aluminum splinters around crushed nose
-	for (int32 K = 0; K < 52; ++K)
+	// 58 settled twisted Fire Orange/ABS/aluminum sheet-metal splinters around crushed nose
+	for (int32 K = 0; K < 58; ++K)
 	{
 		FDebrisShard& D = Debris[DebrisCursor];
 		DebrisCursor = (DebrisCursor + 1) % MaxDebris;
-		const double Ang = (static_cast<double>(K) / 52.0) * UE_DOUBLE_TWO_PI + FMath::FRandRange(-0.2f, 0.2f);
-		const double Rad = FMath::FRandRange(0.72f, 3.1f);
+		const double Ang = (static_cast<double>(K) / 58.0) * UE_DOUBLE_TWO_PI + FMath::FRandRange(-0.2f, 0.2f);
+		const double Rad = FMath::FRandRange(0.68f, 3.25f);
 		D.bActive = true;
 		D.bSettled = true;
-		D.Pos = FVector3d(Cx + FMath::Cos(Ang) * Rad, 0.018, Cz + FMath::Sin(Ang) * Rad);
+		D.Pos = FVector3d(Cx + FMath::Cos(Ang) * Rad, World.GetGroundHeight(Cx + FMath::Cos(Ang) * Rad, Cz + FMath::Sin(Ang) * Rad) + 0.018, Cz + FMath::Sin(Ang) * Rad);
 		D.Vel = FVector3d::ZeroVector;
-		D.Rot = FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f);
+		D.Rot = FRotator(FMath::FRandRange(-8.f, 8.f), FMath::FRandRange(0.f, 360.f), FMath::FRandRange(-8.f, 8.f));
 		D.AngVel = FVector3d::ZeroVector;
+		D.BendAmount = FMath::FRandRange(0.45f, 1.15f);
+		D.TwistAmount = FMath::FRandRange(-0.90f, 0.90f);
 		const float Roll = FMath::FRand();
-		if (Roll < 0.42f)      { D.Scale = FVector3d(FMath::FRandRange(0.04f, 0.11f), 0.012, FMath::FRandRange(0.03f, 0.075f)); D.Color = FLinearColor(0.88f, 0.19f, 0.02f, 1.f); }
-		else if (Roll < 0.80f) { D.Scale = FVector3d(FMath::FRandRange(0.055f, 0.15f), 0.016, FMath::FRandRange(0.02f, 0.05f)); D.Color = FLinearColor(0.05f, 0.06f, 0.08f, 1.f); }
-		else                   { D.Scale = FVector3d(FMath::FRandRange(0.025f, 0.055f), 0.016, FMath::FRandRange(0.02f, 0.045f)); D.Color = FLinearColor(0.70f, 0.74f, 0.80f, 1.f); }
+		if (Roll < 0.42f)      { D.Scale = FVector3d(FMath::FRandRange(0.045f, 0.125f), 0.014, FMath::FRandRange(0.032f, 0.082f)); D.Color = FLinearColor(0.88f, 0.19f, 0.02f, 1.f); }
+		else if (Roll < 0.80f) { D.Scale = FVector3d(FMath::FRandRange(0.058f, 0.160f), 0.018, FMath::FRandRange(0.022f, 0.055f)); D.Color = FLinearColor(0.05f, 0.06f, 0.08f, 1.f); }
+		else                   { D.Scale = FVector3d(FMath::FRandRange(0.030f, 0.068f), 0.016, FMath::FRandRange(0.022f, 0.048f)); D.Color = FLinearColor(0.72f, 0.76f, 0.82f, 1.f); }
 	}
 
-	// 32 glittering tempered glass crystals around front & side windows
-	for (int32 K = 0; K < 32; ++K)
+	// 40 glittering tempered glass crystals around front & side windows
+	for (int32 K = 0; K < 40; ++K)
 	{
 		FDebrisShard& G = GlassDebris[GlassDebrisCursor];
 		GlassDebrisCursor = (GlassDebrisCursor + 1) % MaxGlassDebris;
-		const double Ang = (static_cast<double>(K) / 32.0) * UE_DOUBLE_TWO_PI + FMath::FRandRange(-0.25f, 0.25f);
-		const double Rad = FMath::FRandRange(0.65f, 2.5f);
+		const double Ang = (static_cast<double>(K) / 40.0) * UE_DOUBLE_TWO_PI + FMath::FRandRange(-0.25f, 0.25f);
+		const double Rad = FMath::FRandRange(0.60f, 2.65f);
+		const double Gx = Cx + FMath::Cos(Ang) * Rad;
+		const double Gz = Cz + FMath::Sin(Ang) * Rad;
 		G.bActive = true;
 		G.bSettled = true;
-		G.Pos = FVector3d(Cx + FMath::Cos(Ang) * Rad, 0.014, Cz + FMath::Sin(Ang) * Rad);
+		G.Pos = FVector3d(Gx, World.GetGroundHeight(Gx, Gz) + 0.014, Gz);
 		G.Vel = FVector3d::ZeroVector;
-		G.Rot = FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f);
-		G.Scale = FVector3d(FMath::FRandRange(0.018f, 0.038f), 0.010, FMath::FRandRange(0.015f, 0.032f));
-		G.Color = FLinearColor(0.84f, 0.94f, 1.0f, 0.78f);
+		G.Rot = FRotator(FMath::FRandRange(-15.f, 15.f), FMath::FRandRange(0.f, 360.f), FMath::FRandRange(-15.f, 15.f));
+		G.Scale = FVector3d(FMath::FRandRange(0.016f, 0.038f), 0.010, FMath::FRandRange(0.014f, 0.032f));
+		G.Color = (K % 3 == 0) ? FLinearColor(0.94f, 0.98f, 1.0f, 0.86f) : FLinearColor(0.78f, 0.93f, 1.0f, 0.80f);
+		G.BendAmount = 0.0f;
+		G.TwistAmount = 0.0f;
 	}
 
-	// Anchor glossy glycol coolant/oil puddle under crushed radiator
+	// Anchor mirror-reflective iridescent glycol coolant / oil puddle right under crushed radiator
 	bPuddleAnchored = true;
-	PuddlePosSim = FVector3d(Cx + B.Left.X * 0.12, World.GetGroundHeight(Cx, Cz) + 0.016, Cz + B.Left.Z * 0.12);
-	PuddleRadius = 0.88;
+	const double Px = Cx + B.Left.X * 0.10;
+	const double Pz = Cz + B.Left.Z * 0.10;
+	PuddlePosSim = FVector3d(Px, World.GetGroundHeight(Px, Pz) + 0.016, Pz);
+	PuddleRadius = 0.92;
 	if (CoolantPuddleMesh)
 	{
 		CoolantPuddleMesh->SetVisibility(true);
 		CoolantPuddleMesh->SetWorldLocation(SimToUE(PuddlePosSim.X, PuddlePosSim.Y, PuddlePosSim.Z));
-		const float S = static_cast<float>(0.25 + PuddleRadius * 0.85);
-		CoolantPuddleMesh->SetWorldScale3D(FVector(S * 1.25f, S * 1.15f, 1.f));
+		const float S = static_cast<float>(0.28 + PuddleRadius * 0.88);
+		CoolantPuddleMesh->SetWorldScale3D(FVector(S * 1.28f, S * 1.16f, 1.f));
 	}
 
-	// Pre-seed billowing radiator steam + dark V8 oil smoke plume so Showcase looks immediately alive!
-	if (const FSoftNode* Rad = Car.FindNode(TEXT("f05_tm")))
+	// Locate exact hood/radiator seam (front radiator f0_tm blended with mid-bay f05_tm)
+	const FSoftNode* RadFront = Car.FindNode(TEXT("f0_tm"));
+	const FSoftNode* RadMid   = Car.FindNode(TEXT("f05_tm"));
+	const FSoftNode* Eng      = Car.FindNode(TEXT("engine"));
+
+	FVector3d SeamPos;
+	if (RadFront && RadMid)
 	{
-		const FSoftNode* Eng = Car.FindNode(TEXT("engine"));
-		const double Rx = Eng ? (Rad->X + Eng->X) * 0.5 : Rad->X;
-		const double Ry = Eng ? FMath::Max(Rad->Y, Eng->Y) + 0.12 : Rad->Y + 0.12;
-		const double Rz = Eng ? (Rad->Z + Eng->Z) * 0.5 : Rad->Z;
-		for (int32 K = 0; K < 22; ++K)
+		SeamPos = FVector3d(
+			FMath::Lerp(RadFront->X, RadMid->X, 0.42),
+			FMath::Lerp(RadFront->Y, RadMid->Y, 0.42) + 0.03,
+			FMath::Lerp(RadFront->Z, RadMid->Z, 0.42));
+	}
+	else if (RadMid)
+	{
+		SeamPos = FVector3d(RadMid->X, RadMid->Y + 0.03, RadMid->Z);
+	}
+	else
+	{
+		SeamPos = FVector3d(Cx, B.Pos.Y + 0.10, Cz);
+	}
+
+	// Subtle ember settle on Showcase wreck without blinding flash light
+	EmitSparkBurst(
+		FVector3d(SeamPos.X + B.Forward.X * 0.18, FMath::Max(0.28, SeamPos.Y - 0.16), SeamPos.Z + B.Forward.Z * 0.18),
+		0.22,
+		14,
+		-B.Forward.X * 1.4,
+		-B.Forward.Z * 1.4,
+		false);
+	ImpactFlashTimer = 0.0;
+	if (ImpactFlashLight) { ImpactFlashLight->SetIntensity(0.f); ImpactFlashLight->SetVisibility(false); }
+
+	// Pre-seed crisp, cohesive rising steam & intertwined V8 charcoal smoke plume anchored right at the hood/radiator seam
+	// Spreads gently upward & downwind while keeping the crushed Fire Orange hood clearly visible through translucent steam!
+	const FVector3d Downwind = FVector3d(0.76, 0.0, 0.24);
+	for (int32 K = 0; K < 24; ++K)
+	{
+		const double H = static_cast<double>(K) / 23.0;
+		const bool bDarkOilSmoke = (K >= 3 && K % 3 == 0);
+		const double LateralCurl = FMath::Sin(H * 3.6 + (bDarkOilSmoke ? 1.4 : 0.0)) * (0.06 + H * 0.18);
+		const double OriginSpread = 0.06 + H * 0.20;
+
+		FVector3d BaseOrigin = SeamPos;
+		if (bDarkOilSmoke && Eng)
 		{
-			const double H = static_cast<double>(K) / 22.0;
-			const bool bDarkSmoke = (K % 3 == 0);
-			EmitCloud(
-				FVector3d(Rx + H * 0.35 + FMath::FRandRange(-0.24f, 0.24f), Ry + H * 1.65, Rz + FMath::FRandRange(-0.22f, 0.22f)),
-				FVector3d(0.35 + FMath::FRandRange(-0.3f, 0.3f), 1.05 + FMath::FRandRange(0.f, 0.65f), FMath::FRandRange(-0.3f, 0.3f)),
-				FMath::FRandRange(1.2f, 2.2f),
-				0.32 + H * 0.55, 1.85,
-				bDarkSmoke ? FLinearColor(0.16f, 0.18f, 0.22f, 1.f) : FLinearColor(0.95f, 0.97f, 1.0f, 1.f),
-				bDarkSmoke ? 0.52 : 0.58, 0.88, 1.25);
+			BaseOrigin.X = FMath::Lerp(SeamPos.X, Eng->X, 0.35);
+			BaseOrigin.Y = FMath::Max(SeamPos.Y, Eng->Y + 0.14);
+			BaseOrigin.Z = FMath::Lerp(SeamPos.Z, Eng->Z, 0.35);
+		}
+
+		const FVector3d P(
+			BaseOrigin.X + Downwind.X * (H * 0.72) + LateralCurl + FMath::FRandRange(-OriginSpread, OriginSpread) * 0.5,
+			BaseOrigin.Y + 0.02 + H * 1.42,
+			BaseOrigin.Z + Downwind.Z * (H * 0.72) + FMath::FRandRange(-OriginSpread, OriginSpread) * 0.5);
+
+		const FVector3d V(
+			0.42 + FMath::FRandRange(-0.22f, 0.22f),
+			1.05 + FMath::FRandRange(0.f, 0.55f),
+			0.14 + FMath::FRandRange(-0.22f, 0.22f));
+
+		const double StartSz = 0.17 + H * 0.42;
+		const double EndSz   = 1.45 + H * 0.30;
+		const double MaxOp   = bDarkOilSmoke ? 0.36 : 0.42; // Translucent so crushed Fire Orange hood stays crisp & readable
+		const FLinearColor Col = bDarkOilSmoke
+			? FLinearColor(0.14f, 0.16f, 0.20f, 1.f)
+			: FLinearColor(0.96f, 0.98f, 1.0f, 1.f);
+
+		EmitCloud(P, V, FMath::FRandRange(1.4f, 2.3f), StartSz, EndSz, Col, MaxOp, bDarkOilSmoke ? 0.80 : 0.95, 1.25, 0.52);
+	}
+}
+
+void UKineticVFXComponent::UpdateDynamicLights(double Dt, const FKineticSoftBodyCar& Car)
+{
+	// 1. Impact Spark Flash Light rapid flickering decay (~110 ms)
+	if (ImpactFlashLight)
+	{
+		if (ImpactFlashTimer > 0.0)
+		{
+			ImpactFlashTimer = FMath::Max(0.0, ImpactFlashTimer - Dt);
+			const double Rem = ImpactFlashTimer / FMath::Max(1e-4, ImpactFlashDuration);
+			// High-frequency incandescent crackle flicker
+			const double Flicker = 0.58 + 0.42 * FMath::Abs(
+				FMath::Sin(SimVFXTime * 192.0) * FMath::Cos(SimVFXTime * 117.0 + 0.75));
+			const float IntensityCd = static_cast<float>(ImpactFlashPeakIntensity * FMath::Pow(Rem, 1.6) * Flicker);
+			ImpactFlashLight->SetIntensity(IntensityCd);
+			ImpactFlashLight->SetAttenuationRadius(static_cast<float>(360.0 + 290.0 * Rem));
+			if (ImpactFlashTimer <= 0.0 || IntensityCd < 15.f)
+			{
+				ImpactFlashTimer = 0.0;
+				ImpactFlashPeakIntensity = 0.0;
+				ImpactFlashLight->SetIntensity(0.f);
+				ImpactFlashLight->SetVisibility(false);
+			}
+		}
+	}
+
+	// 2. Dynamic Red Brake-Light Glow Light behind BMW M3 taillights
+	if (BrakeGlowLight)
+	{
+		const double RearIntegrity = Car.GetZoneIntegrity(EZoneType::Rear);
+		if (Car.Brake > 0.15 && RearIntegrity > 0.35)
+		{
+			FVector3d TailGlowSim;
+			if (const FSoftNode* RearMid = Car.FindNode(TEXT("r1_tm")))
+			{
+				TailGlowSim = FVector3d(
+					RearMid->X - Car.Basis.Forward.X * 0.42,
+					FMath::Max(0.42, RearMid->Y - 0.18),
+					RearMid->Z - Car.Basis.Forward.Z * 0.42);
+			}
+			else
+			{
+				TailGlowSim = FVector3d(
+					Car.Basis.Pos.X - Car.Basis.Forward.X * 2.58,
+					FMath::Max(0.42, Car.Basis.Pos.Y + 0.10),
+					Car.Basis.Pos.Z - Car.Basis.Forward.Z * 2.58);
+			}
+			BrakeGlowLight->SetWorldLocation(SimToUE(TailGlowSim.X, TailGlowSim.Y, TailGlowSim.Z));
+			BrakeGlowLight->SetLightColor(FLinearColor(1.0f, 0.04f, 0.02f), true);
+			BrakeGlowLight->SetIntensity(static_cast<float>(14000.0 * FMath::Clamp(Car.Brake, 0.0, 1.0)));
+			BrakeGlowLight->SetAttenuationRadius(420.f);
+			BrakeGlowLight->SetVisibility(true);
+		}
+		else
+		{
+			BrakeGlowLight->SetIntensity(0.f);
+			BrakeGlowLight->SetVisibility(false);
 		}
 	}
 }
@@ -464,54 +706,65 @@ void UKineticVFXComponent::UpdateVFX(
 	const FVector& CameraUpUE)
 {
 	const double Dt = FMath::Clamp(static_cast<double>(DeltaSeconds), 0.001, 0.05);
+	SimVFXTime += Dt;
 
-	// 1. Continuous ruptured radiator steam + V8 dark oil smoke + spreading coolant puddle
+	// 0. Update dynamic Lumen lights (spark flash pulse & red brake glow)
+	UpdateDynamicLights(Dt, Car);
+
+	// 1. Continuous ruptured radiator high-pressure steam + dark charcoal V8 oil smoke + spreading coolant puddle
 	if (Car.bRadiatorDamaged)
 	{
-		const FSoftNode* Rad = Car.FindNode(TEXT("f05_tm"));
-		const FSoftNode* Eng = Car.FindNode(TEXT("engine"));
-		if (Rad && Eng)
+		const FSoftNode* RadFront = Car.FindNode(TEXT("f0_tm"));
+		const FSoftNode* RadMid   = Car.FindNode(TEXT("f05_tm"));
+		const FSoftNode* Eng      = Car.FindNode(TEXT("engine"));
+		if (RadMid && Eng)
 		{
-			const double Rx = (Rad->X + Eng->X) * 0.5;
-			const double Ry = FMath::Max(Rad->Y, Eng->Y) + 0.10;
-			const double Rz = (Rad->Z + Eng->Z) * 0.5;
+			const double Rx = RadFront ? FMath::Lerp(RadFront->X, RadMid->X, 0.42) : (RadMid->X + Eng->X) * 0.5;
+			const double Ry = RadFront ? (FMath::Lerp(RadFront->Y, RadMid->Y, 0.42) + 0.03) : (FMath::Max(RadMid->Y, Eng->Y) + 0.06);
+			const double Rz = RadFront ? FMath::Lerp(RadFront->Z, RadMid->Z, 0.42) : (RadMid->Z + Eng->Z) * 0.5;
 
-			if (FMath::FRand() < FMath::Min(0.95, Dt * 36.0))
+			// Bright white high-pressure radiator steam jetting out of the crushed hood seam
+			if (FMath::FRand() < FMath::Min(0.95, Dt * 38.0))
 			{
 				EmitCloud(
-					FVector3d(Rx + FMath::FRandRange(-0.24f, 0.24f), Ry + 0.04, Rz + FMath::FRandRange(-0.20f, 0.20f)),
-					FVector3d(0.45 + FMath::FRandRange(-0.4f, 0.4f), 1.25 + FMath::FRandRange(0.f, 0.9f), FMath::FRandRange(-0.35f, 0.35f)),
-					FMath::FRandRange(1.6f, 2.5f),
-					0.30, 1.85,
-					FLinearColor(0.95f, 0.97f, 1.0f, 1.f),
-					0.56, 0.92, 1.28);
+					FVector3d(Rx + FMath::FRandRange(-0.18f, 0.18f), Ry + 0.02, Rz + FMath::FRandRange(-0.14f, 0.14f)),
+					FVector3d(0.42 + FMath::FRandRange(-0.32f, 0.32f), 1.35 + FMath::FRandRange(0.f, 0.85f), 0.12 + FMath::FRandRange(-0.28f, 0.28f)),
+					FMath::FRandRange(1.55f, 2.45f),
+					0.18, 1.72,
+					FLinearColor(0.96f, 0.98f, 1.0f, 1.f),
+					0.44, 0.98, 1.24, 0.58);
 			}
 
-			if (!Car.bEngineAlive && FMath::FRand() < FMath::Min(0.65, Dt * 18.0))
+			// Intertwined darker buoyant charcoal V8 oil smoke from damaged engine bay
+			if (!Car.bEngineAlive && FMath::FRand() < FMath::Min(0.68, Dt * 20.0))
 			{
+				const double Ex = FMath::Lerp(Rx, Eng->X, 0.45);
+				const double Ey = FMath::Max(Ry, Eng->Y + 0.14);
+				const double Ez = FMath::Lerp(Rz, Eng->Z, 0.45);
 				EmitCloud(
-					FVector3d(Eng->X + FMath::FRandRange(-0.18f, 0.18f), Eng->Y + 0.18, Eng->Z + FMath::FRandRange(-0.18f, 0.18f)),
-					FVector3d(0.55 + FMath::FRandRange(-0.3f, 0.3f), 1.10 + FMath::FRandRange(0.f, 0.8f), FMath::FRandRange(-0.3f, 0.3f)),
-					FMath::FRandRange(1.9f, 2.8f),
-					0.28, 1.95,
-					FLinearColor(0.16f, 0.18f, 0.22f, 1.f),
-					0.50, 0.82, 1.20);
+					FVector3d(Ex + FMath::FRandRange(-0.16f, 0.16f), Ey, Ez + FMath::FRandRange(-0.16f, 0.16f)),
+					FVector3d(0.48 + FMath::FRandRange(-0.28f, 0.28f), 1.12 + FMath::FRandRange(0.f, 0.72f), 0.14 + FMath::FRandRange(-0.26f, 0.26f)),
+					FMath::FRandRange(1.85f, 2.75f),
+					0.22, 1.88,
+					FLinearColor(0.14f, 0.16f, 0.20f, 1.f),
+					0.40, 0.82, 1.18, 0.64);
 			}
 
+			// Spreading glossy glycol/oil puddle beneath wrecked nose
 			if (Car.SpeedKmh < 12.0 && CoolantPuddleMesh)
 			{
 				if (!bPuddleAnchored)
 				{
 					bPuddleAnchored = true;
 					CoolantPuddleMesh->SetVisibility(true);
-					const double Px = Rx + Car.Basis.Forward.X * 0.38;
-					const double Pz = Rz + Car.Basis.Forward.Z * 0.38;
+					const double Px = Rx + Car.Basis.Forward.X * 0.24;
+					const double Pz = Rz + Car.Basis.Forward.Z * 0.24;
 					PuddlePosSim = FVector3d(Px, World.GetGroundHeight(Px, Pz) + 0.016, Pz);
 					CoolantPuddleMesh->SetWorldLocation(SimToUE(PuddlePosSim.X, PuddlePosSim.Y, PuddlePosSim.Z));
 				}
 				PuddleRadius = FMath::Min(1.0, PuddleRadius + Dt * 0.28);
-				const float S = static_cast<float>(0.25 + PuddleRadius * 0.85);
-				CoolantPuddleMesh->SetWorldScale3D(FVector(S * 1.2f, S * 1.1f, 1.f));
+				const float S = static_cast<float>(0.26 + PuddleRadius * 0.88);
+				CoolantPuddleMesh->SetWorldScale3D(FVector(S * 1.24f, S * 1.14f, 1.f));
 			}
 		}
 	}
@@ -559,10 +812,17 @@ void UKineticVFXComponent::StepAndUploadSparks(double Dt, const FKineticPhysicsW
 		S.Life -= Dt;
 		if (S.Life <= 0.0) { S.bActive = false; continue; }
 
-		S.Vel.Y -= 13.8 * Dt;
-		const double Drag = FMath::Exp(-2.1 * Dt);
+		const double Grav = S.bIsEmber ? 7.8 : 13.8;
+		const double DragRate = S.bIsEmber ? 2.6 : 1.95;
+		S.Vel.Y -= Grav * Dt;
+		const double Drag = FMath::Exp(-DragRate * Dt);
 		S.Vel.X *= Drag;
 		S.Vel.Z *= Drag;
+		if (S.bIsEmber)
+		{
+			// Subtle thermal updraft flutter for floating embers
+			S.Vel.X += FMath::Sin(SimVFXTime * 5.2 + I * 1.7) * 0.65 * Dt;
+		}
 		S.Pos += S.Vel * Dt;
 
 		const double Gh = World.GetGroundHeight(S.Pos.X, S.Pos.Z);
@@ -570,10 +830,10 @@ void UKineticVFXComponent::StepAndUploadSparks(double Dt, const FKineticPhysicsW
 		{
 			const double PreVy = S.Vel.Y;
 			S.Pos.Y = Gh + 0.022;
-			S.Vel.Y = FMath::Abs(PreVy) * 0.42;
-			S.Vel.X *= 0.80;
-			S.Vel.Z *= 0.80;
-			if (!S.bHasSplit && FMath::Sqrt(S.Vel.X * S.Vel.X + PreVy * PreVy + S.Vel.Z * S.Vel.Z) > 4.5)
+			S.Vel.Y = FMath::Abs(PreVy) * (S.bIsEmber ? 0.28 : 0.44);
+			S.Vel.X *= 0.78;
+			S.Vel.Z *= 0.78;
+			if (!S.bHasSplit && FMath::Sqrt(S.Vel.X * S.Vel.X + PreVy * PreVy + S.Vel.Z * S.Vel.Z) > 4.2)
 			{
 				S.bHasSplit = true;
 				SpawnSecondaryBounceSpark(S.Pos, FVector3d(S.Vel.X, PreVy, S.Vel.Z));
@@ -592,8 +852,11 @@ void UKineticVFXComponent::StepAndUploadSparks(double Dt, const FKineticPhysicsW
 		const FVector QuadN = FVector::CrossProduct(VelDir, Side).GetSafeNormal();
 
 		const double T = FMath::Clamp(S.Life / FMath::Max(1e-4, S.MaxLife), 0.0, 1.0);
-		const float StreakCm = static_cast<float>(FMath::Clamp(Spd * 0.042, 0.06, 0.90) * (0.45 + 0.55 * T) * 100.0);
-		const float HalfW = static_cast<float>(S.Thickness * (0.75 + 0.35 * T) * 65.0);
+		// Longer dramatic motion-stretched ribbons for main sparks, compact glowing teardrops for embers
+		const float StreakCm = S.bIsEmber
+			? static_cast<float>(FMath::Clamp(Spd * 0.028, 0.045, 0.36) * (0.55 + 0.45 * T) * 100.0)
+			: static_cast<float>(FMath::Clamp(Spd * 0.058, 0.10, 1.32) * (0.48 + 0.52 * T) * 100.0);
+		const float HalfW = static_cast<float>(S.Thickness * (0.78 + 0.38 * T) * 68.0);
 
 		const FVector TailUE = HeadUE - VelDir * StreakCm;
 		const int32 Base = Verts.Num();
@@ -604,13 +867,27 @@ void UKineticVFXComponent::StepAndUploadSparks(double Dt, const FKineticPhysicsW
 		Norms.Add(QuadN); Norms.Add(QuadN); Norms.Add(QuadN); Norms.Add(QuadN);
 		UVs.Add(FVector2D(0.f, 0.f)); UVs.Add(FVector2D(1.f, 0.f)); UVs.Add(FVector2D(1.f, 1.f)); UVs.Add(FVector2D(0.f, 1.f));
 
-		// Blackbody thermal cooling: brilliant white-gold -> hot amber -> cherry red ember
-		const float R = static_cast<float>(1.0);
-		const float G = static_cast<float>(0.24 + 0.72 * FMath::Pow(T, 1.15));
-		const float B = static_cast<float>(0.04 + 0.52 * FMath::Pow(T, 2.2));
-		const float A = static_cast<float>(FMath::Pow(T, 0.6));
-		const FLinearColor Col(R, G, B, A);
-		Colors.Add(Col); Colors.Add(Col); Colors.Add(Col); Colors.Add(Col);
+		// High-contrast incandescent white-gold head fading into blazing amber & deep crimson embers
+		const double HeadT = S.bIsEmber ? T * 0.72 : T;
+		const double TailT = HeadT * 0.58;
+		const float HeadA = static_cast<float>(FMath::Pow(T, 0.52));
+		const float TailA = HeadA * 0.72f;
+
+		const FLinearColor HeadCol(
+			1.0f,
+			static_cast<float>(0.18 + 0.80 * FMath::Pow(HeadT, 1.05)),
+			static_cast<float>(0.02 + 0.76 * FMath::Pow(HeadT, 2.10)),
+			HeadA);
+		const FLinearColor TailCol(
+			0.96f,
+			static_cast<float>(0.10 + 0.52 * FMath::Pow(TailT, 1.25)),
+			static_cast<float>(0.01 + 0.22 * FMath::Pow(TailT, 2.40)),
+			TailA);
+
+		Colors.Add(TailCol);
+		Colors.Add(HeadCol);
+		Colors.Add(HeadCol);
+		Colors.Add(TailCol);
 
 		Tris.Add(Base + 0); Tris.Add(Base + 2); Tris.Add(Base + 1);
 		Tris.Add(Base + 0); Tris.Add(Base + 3); Tris.Add(Base + 2);
@@ -646,7 +923,13 @@ void UKineticVFXComponent::StepAndUploadClouds(double Dt, const FVector& CameraP
 		C.Life -= Dt;
 		if (C.Life <= 0.0) { C.bActive = false; continue; }
 
+		// Buoyancy + subtle lateral turbulent wind curl (sin(Time * 2.1 + Pos.Y * 1.4))
 		C.Vel.Y += C.Buoyancy * Dt;
+		const double WindCurl = FMath::Sin(SimVFXTime * 2.1 + C.Pos.Y * 1.4 + C.CurlPhase);
+		const double CrossCurl = FMath::Cos(SimVFXTime * 1.65 + C.Pos.Y * 1.15 + C.CurlPhase * 0.7);
+		C.Vel.X += (0.24 + WindCurl * C.CurlAmp) * Dt;
+		C.Vel.Z += (CrossCurl * C.CurlAmp * 0.62) * Dt;
+
 		const double D = FMath::Exp(-C.Drag * Dt);
 		C.Vel.X *= D;
 		C.Vel.Z *= D;
@@ -678,9 +961,9 @@ void UKineticVFXComponent::StepAndUploadClouds(double Dt, const FVector& CameraP
 		const FCloudParticle& C = Clouds[Item.Index];
 		const double Age = 1.0 - C.Life / FMath::Max(1e-4, C.MaxLife);
 		const float HalfSizeCm = static_cast<float>((C.SizeStart + (C.SizeEnd - C.SizeStart) * FMath::Pow(Age, 0.72)) * 50.0);
-		const float FadeIn = static_cast<float>(FMath::Min(1.0, Age * 5.5));
-		const float FadeOut = static_cast<float>(FMath::Pow(1.0 - Age, 1.45));
-		const float Opacity = FMath::Clamp(static_cast<float>(C.MaxOpacity) * FadeIn * FadeOut, 0.f, 0.95f);
+		const float FadeIn = static_cast<float>(FMath::Min(1.0, Age * 5.8));
+		const float FadeOut = static_cast<float>(FMath::Pow(1.0 - Age, 1.48));
+		const float Opacity = FMath::Clamp(static_cast<float>(C.MaxOpacity) * FadeIn * FadeOut, 0.f, 0.90f);
 
 		const float Cr = FMath::Cos(static_cast<float>(C.Rot));
 		const float Sr = FMath::Sin(static_cast<float>(C.Rot));
@@ -808,45 +1091,141 @@ void UKineticVFXComponent::StepAndUploadDebrisPool(
 	}
 	if (!bAnyMoving && bCreated) return;
 
-	// Build batched irregular 3D prism shards (6 verts, 8 tris per shard — super fast & crisp shadows!)
 	TArray<FVector> Verts, Norms;
 	TArray<int32> Tris;
 	TArray<FVector2D> UVs;
 	TArray<FLinearColor> Colors;
-	Verts.Reserve(Pool.Num() * 6);
+	Verts.Reserve(Pool.Num() * (bIsCrystal ? 18 : 16));
 
 	for (const FDebrisShard& D : Pool)
 	{
 		if (!D.bActive) continue;
 		const FVector CenterUE = SimToUE(D.Pos.X, D.Pos.Y, D.Pos.Z);
 		const FQuat Q = D.Rot.Quaternion();
-		const float Hx = static_cast<float>(D.Scale.Z * 100.0);
-		const float Hy = static_cast<float>(D.Scale.X * 100.0);
+		const float Hx = static_cast<float>(D.Scale.X * 100.0);
+		const float Hy = static_cast<float>(D.Scale.Z * 100.0);
 		const float Hz = static_cast<float>(D.Scale.Y * 100.0);
 
-		const FVector LocalPts[6] = {
-			FVector( Hx * 1.15f,  0.f,        Hz * 0.35f),
-			FVector(-Hx * 0.95f,  Hy * 0.85f, 0.f),
-			FVector(-Hx * 0.70f, -Hy * 0.95f, Hz * 0.15f),
-			FVector( 0.f,         0.f,        Hz * (bIsCrystal ? 1.4f : 1.0f)),
-			FVector( 0.f,         0.f,       -Hz),
-			FVector( Hx * 0.35f,  Hy * 0.65f, -Hz * 0.25f)
-		};
-
-		const int32 Base = Verts.Num();
-		for (int32 K = 0; K < 6; ++K)
+		if (bIsCrystal)
 		{
-			const FVector W = Q.RotateVector(LocalPts[K]);
-			Verts.Add(CenterUE + W);
-			Norms.Add(W.GetSafeNormal());
-			UVs.Add(FVector2D(K & 1 ? 1.f : 0.f, K > 2 ? 1.f : 0.f));
-			Colors.Add(D.Color);
+			// Glittering faceted tempered glass shard (sharp flat-shaded crystalline faces)
+			const FVector LocalPts[6] = {
+				FVector( Hx * 1.15f,  0.f,         Hz * 0.25f),
+				FVector(-Hx * 0.85f,  Hy * 0.92f,  0.f),
+				FVector(-Hx * 0.75f, -Hy * 0.96f,  Hz * 0.15f),
+				FVector( Hx * 0.10f,  0.f,         Hz * 1.45f),
+				FVector(-Hx * 0.05f,  0.f,        -Hz * 1.05f),
+				FVector( Hx * 0.45f,  Hy * 0.62f, -Hz * 0.20f)
+			};
+			FVector WorldPts[6];
+			for (int32 K = 0; K < 6; ++K)
+			{
+				WorldPts[K] = CenterUE + Q.RotateVector(LocalPts[K]);
+			}
+			const int32 CrystalFaces[24] = {
+				0, 3, 5,  5, 3, 1,  1, 3, 2,  2, 3, 0,
+				0, 5, 4,  5, 1, 4,  1, 2, 4,  2, 0, 4
+			};
+			for (int32 F = 0; F < 24; F += 3)
+			{
+				const FVector& P0 = WorldPts[CrystalFaces[F + 0]];
+				const FVector& P1 = WorldPts[CrystalFaces[F + 1]];
+				const FVector& P2 = WorldPts[CrystalFaces[F + 2]];
+				FVector FaceN = FVector::CrossProduct(P2 - P0, P1 - P0).GetSafeNormal();
+				if (FaceN.IsNearlyZero()) FaceN = FVector::UpVector;
+				const int32 Base = Verts.Num();
+				Verts.Add(P0); Verts.Add(P1); Verts.Add(P2);
+				Norms.Add(FaceN); Norms.Add(FaceN); Norms.Add(FaceN);
+				UVs.Add(FVector2D(0.f, 0.f)); UVs.Add(FVector2D(1.f, 0.f)); UVs.Add(FVector2D(0.5f, 1.f));
+				Colors.Add(D.Color); Colors.Add(D.Color); Colors.Add(D.Color);
+				Tris.Add(Base + 0); Tris.Add(Base + 1); Tris.Add(Base + 2);
+			}
 		}
-		const int32 ShardFaces[18] = {
-			0, 3, 1,  1, 3, 2,  2, 3, 0,
-			0, 1, 4,  1, 2, 4,  2, 0, 4
-		};
-		for (int32 F = 0; F < 18; ++F) Tris.Add(Base + ShardFaces[F]);
+		else
+		{
+			// Richer irregular jagged twisted sheet-metal splinter (curved 8-vertex bent strip, double-sided with crisp surface normals)
+			const float Bend = FMath::Max(0.25f, D.BendAmount);
+			const float Tw   = D.TwistAmount;
+			const float Thick = FMath::Max(0.45f, Hz * 0.35f);
+
+			// 4 longitudinal stations x 2 jagged edges = 8 curved strip control vertices
+			const FVector StripPts[8] = {
+				// Station 0 (sheared root)
+				FVector(-Hx * 1.05f, -Hy * 0.78f,  Hz * (0.15f - 0.35f * Tw)),
+				FVector(-Hx * 0.86f,  Hy * 0.96f,  Hz * (-0.18f + 0.35f * Tw)),
+				// Station 1 (buckled crest)
+				FVector(-Hx * 0.30f, -Hy * 0.98f,  Hz * (1.25f * Bend + 0.25f * Tw)),
+				FVector(-Hx * 0.22f,  Hy * 0.84f,  Hz * (0.85f * Bend - 0.25f * Tw)),
+				// Station 2 (twisted inflection fold)
+				FVector( Hx * 0.38f, -Hy * 0.68f,  Hz * (0.52f * Bend - 0.55f * Tw)),
+				FVector( Hx * 0.32f,  Hy * 0.92f,  Hz * (-0.42f * Bend + 0.65f * Tw)),
+				// Station 3 (jagged curled tip)
+				FVector( Hx * 1.16f, -Hy * 0.22f,  Hz * (0.95f * Bend - 0.35f * Tw)),
+				FVector( Hx * 0.88f,  Hy * 0.46f,  Hz * (0.18f * Bend + 0.55f * Tw))
+			};
+
+			FVector WorldTop[8];
+			FVector WorldNorm[8];
+			for (int32 K = 0; K < 8; ++K)
+			{
+				WorldTop[K] = CenterUE + Q.RotateVector(StripPts[K]);
+				WorldNorm[K] = FVector::ZeroVector;
+			}
+
+			// 3 curved segments = 6 front triangles (UE CW outward winding)
+			static constexpr int32 StripTris[18] = {
+				0, 1, 3,  0, 3, 2,
+				2, 3, 5,  2, 5, 4,
+				4, 5, 7,  4, 7, 6
+			};
+
+			// Accumulate curved smooth normals across the 8 bent-strip vertices
+			for (int32 F = 0; F < 18; F += 3)
+			{
+				const int32 I0 = StripTris[F + 0];
+				const int32 I1 = StripTris[F + 1];
+				const int32 I2 = StripTris[F + 2];
+				const FVector FN = FVector::CrossProduct(WorldTop[I2] - WorldTop[I0], WorldTop[I1] - WorldTop[I0]);
+				WorldNorm[I0] += FN;
+				WorldNorm[I1] += FN;
+				WorldNorm[I2] += FN;
+			}
+			for (int32 K = 0; K < 8; ++K)
+			{
+				if (!WorldNorm[K].Normalize()) WorldNorm[K] = FVector::UpVector;
+			}
+
+			// Top surface (8 verts)
+			const int32 TopBase = Verts.Num();
+			for (int32 K = 0; K < 8; ++K)
+			{
+				Verts.Add(WorldTop[K]);
+				Norms.Add(WorldNorm[K]);
+				UVs.Add(FVector2D(static_cast<float>(K / 2) / 3.f, (K & 1) ? 1.f : 0.f));
+				Colors.Add(D.Color);
+			}
+			for (int32 F = 0; F < 18; ++F)
+			{
+				Tris.Add(TopBase + StripTris[F]);
+			}
+
+			// Underside surface (slightly darkened primer/sheet-metal backing so bent strips read from every camera angle)
+			const FLinearColor BackCol(D.Color.R * 0.55f, D.Color.G * 0.55f, D.Color.B * 0.58f, D.Color.A);
+			const int32 BotBase = Verts.Num();
+			for (int32 K = 0; K < 8; ++K)
+			{
+				Verts.Add(WorldTop[K] - WorldNorm[K] * Thick);
+				Norms.Add(-WorldNorm[K]);
+				UVs.Add(FVector2D(static_cast<float>(K / 2) / 3.f, (K & 1) ? 1.f : 0.f));
+				Colors.Add(BackCol);
+			}
+			for (int32 F = 0; F < 18; F += 3)
+			{
+				Tris.Add(BotBase + StripTris[F + 0]);
+				Tris.Add(BotBase + StripTris[F + 2]);
+				Tris.Add(BotBase + StripTris[F + 1]);
+			}
+		}
 	}
 
 	TArray<FProcMeshTangent> EmptyTan;

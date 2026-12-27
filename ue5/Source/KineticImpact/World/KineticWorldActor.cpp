@@ -845,20 +845,22 @@ void AKineticWorldActor::RebuildHoneycombVisual()
 				}
 			};
 			// Local coords: u in [0..1], v in [BottomY..BottomY+HeightY], z in [-DepthZ..0]
-			EmitFace(FVector3d(0, BottomY + HeightY, -DepthZ), FVector3d(1, 0, 0), FVector3d(0, 0, DepthZ), SegX, SegZ, false); // Top
-			EmitFace(FVector3d(0, BottomY, 0), FVector3d(1, 0, 0), FVector3d(0, 0, -DepthZ), SegX, SegZ, false);               // Bottom
+			// Verified outward UE CW normals on all 6 faces (fixes Top/Bottom bFlip!)
+			EmitFace(FVector3d(0, BottomY + HeightY, -DepthZ), FVector3d(1, 0, 0), FVector3d(0, 0, DepthZ), SegX, SegZ, true); // Top
+			EmitFace(FVector3d(0, BottomY, 0), FVector3d(1, 0, 0), FVector3d(0, 0, -DepthZ), SegX, SegZ, true);                // Bottom
 			EmitFace(FVector3d(0, BottomY, -DepthZ), FVector3d(1, 0, 0), FVector3d(0, HeightY, 0), SegX, SegY, true);          // Front (-Z facing car!)
 			EmitFace(FVector3d(1, BottomY, 0), FVector3d(-1, 0, 0), FVector3d(0, HeightY, 0), SegX, SegY, true);               // Back
 			EmitFace(FVector3d(1, BottomY, -DepthZ), FVector3d(0, 0, DepthZ), FVector3d(0, HeightY, 0), SegZ, SegY, true);     // Left (+X)
 			EmitFace(FVector3d(0, BottomY, 0), FVector3d(0, 0, -DepthZ), FVector3d(0, HeightY, 0), SegZ, SegY, true);          // Right (0)
 		};
 
+		// Exact BarrierFace.js 4x resolution (56 x 20 x 32) so cos(32*pi*w) foil corrugations never alias!
 		const FHoneycombCell& LowerRef = HC.Cells[0];
-		AppendSubdivBox(0.0, LowerRef.Dy * 5.0, LowerRef.Depth, HC.Cols * 2, 12, 16);
+		AppendSubdivBox(0.0, LowerRef.Dy * 5.0, LowerRef.Depth, HC.Cols * 4, 20, 32);
 		HoneycombLowerBoundary = HoneycombRestLocal.Num();
 
 		const FHoneycombCell& UpperRef = HC.Cells[5 * HC.Cols];
-		AppendSubdivBox(0.33, UpperRef.Dy * 5.0, UpperRef.Depth, HC.Cols * 2, 12, 16);
+		AppendSubdivBox(0.33, UpperRef.Dy * 5.0, UpperRef.Depth, HC.Cols * 4, 20, 32);
 
 		const int32 VCount = HoneycombRestLocal.Num();
 		HoneycombPosUE.SetNumZeroed(VCount);

@@ -62,6 +62,9 @@ public:
 	TObjectPtr<UProceduralMeshComponent> CoolingPackMesh;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Kinetic|Components")
+	TObjectPtr<UProceduralMeshComponent> SuspensionMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Kinetic|Components")
 	TObjectPtr<UProceduralMeshComponent> AirbagMesh;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Kinetic|Components")
@@ -154,6 +157,10 @@ private:
 	KineticMech::FWheelVisualState WheelStates[4];
 	KineticMech::FHeadlampState HeadlampStates[2];
 	int32 LampCoverEntryIdx = -1;
+	float WindshieldFractureBlend = 0.0f;
+	float RearGlassFractureBlend = 0.0f;
+	float DetachedWheelRoll[4] = { 0.f, 0.f, 0.f, 0.f };
+	float DetachedWheelSpin[4] = { 0.f, 0.f, 0.f, 0.f };
 
 	// Camera smoothing & orbit state
 	FVector SmoothedCamFocusUE = FVector::ZeroVector;
@@ -178,7 +185,13 @@ private:
 	TObjectPtr<UMaterialInstanceDynamic> TrimMID;
 
 	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> CarbonFiberMID;
+
+	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> TireMID;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> RotorMIDs;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> EngineMID;
@@ -229,8 +242,9 @@ private:
 
 	void HandlePlayerInput(float DeltaSeconds);
 	void UpdateMechanicalVisuals();
-	void UpdateDeformableBody();
-	void UpdateWheelsAndMechanics();
+	void UpdateSuspensionVisuals();
+	void UpdateDeformableBody(float DeltaSeconds);
+	void UpdateWheelsAndMechanics(float DeltaSeconds);
 	void UpdateAirbagsAndLights();
 	void UpdateCamera(float DeltaSeconds);
 	void DrawSoftBodyDebugSkeleton();

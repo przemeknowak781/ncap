@@ -6,6 +6,7 @@
 #include "KineticVFXComponent.generated.h"
 
 class UProceduralMeshComponent;
+class UPointLightComponent;
 class UMaterialInterface;
 
 namespace KineticSim
@@ -15,13 +16,15 @@ namespace KineticSim
 }
 
 /**
- * KINETIC IMPACT — VFX 2.0 Automotive Effects Engine (1:1 port of ncap/src/fx/VFXManager.js)
- * 1. Camera-aligned velocity-stretched HDR spark ribbons with asphalt bounce splitting
- * 2. Sun-lit FBM volumetric smoke & steam billboards (radiator steam, V8 oil smoke, tire smoke, dust, mist)
- * 3. Water splash droplet arcs for wet asphalt & aquaplaning
- * 4. Dual-pool 3D tumbling crash debris (Fire Orange/ABS/aluminum splinters + specular glass crystals)
- * 5. Spreading glossy glycol coolant / oil puddle beneath ruptured radiator
- * 6. Persistent tire skidmarks on asphalt
+ * KINETIC IMPACT — UE 5.8 Cinematic Automotive FX Engine
+ * 1. Camera-aligned velocity-stretched HDR spark ribbons, secondary ember showers & asphalt bounce splitting
+ * 2. Dynamic Lumen Impact Spark Flash Light (flickering amber-gold candela pulse on fenders/barrier/asphalt)
+ * 3. Dynamic Red Brake-Light Glow Light illuminating wet/dry asphalt behind BMW M3 taillights
+ * 4. Dual-tone turbulent curling volumetric smoke & high-pressure radiator steam billboards (DepthFade soft particles)
+ * 5. Water splash droplet arcs for wet asphalt & aquaplaning
+ * 6. Dual-pool 3D tumbling crash debris (curved 8-vertex twisted sheet-metal strips + faceted tempered glass crystals)
+ * 7. Spreading mirror-reflective iridescent glycol coolant / oil puddle beneath ruptured radiator
+ * 8. Persistent tire skidmarks on asphalt
  */
 UCLASS(ClassGroup = (KineticImpact), meta = (BlueprintSpawnableComponent))
 class KINETICIMPACT_API UKineticVFXComponent : public USceneComponent
@@ -44,15 +47,16 @@ public:
 		const FLinearColor& Color,
 		double MaxOpacity,
 		double Buoyancy,
-		double Drag);
+		double Drag,
+		double CurlAmp = 0.45);
 	void EmitWaterSplash(const FVector3d& SimPos, double Vx, double Vy, double Vz, int32 Count);
 	void EmitDebrisBurst(const FVector3d& SimPos, double Intensity, const FName& Kind, double BaseVx, double BaseVz);
 	void EmitWheelFX(int32 WheelIdx, const KineticSim::FSoftWheel& W, const KineticSim::FKineticSoftBodyCar& Car, const KineticSim::FKineticPhysicsWorld& World);
 
-	/** Populate realistic settled crash debris, glass crystals, coolant puddle and initial steam plume for Showcase wrecks. */
+	/** Populate realistic settled crash debris, glass crystals, coolant puddle, ember settle and hood-seam steam plume for Showcase wrecks. */
 	void SeedShowcaseCrashFX(const KineticSim::FKineticSoftBodyCar& Car, const KineticSim::FKineticPhysicsWorld& World);
 
-	/** Tick all particle pools, radiator steam/smoke, coolant puddle growth, and rebuild batched ProceduralMesh quads. */
+	/** Tick all particle pools, dynamic Lumen lights, radiator steam/smoke, coolant puddle growth, and rebuild batched ProceduralMesh geometry. */
 	void UpdateVFX(
 		float DeltaSeconds,
 		const KineticSim::FKineticSoftBodyCar& Car,
@@ -66,6 +70,7 @@ private:
 	{
 		bool bActive = false;
 		bool bHasSplit = false;
+		bool bIsEmber = false;
 		FVector3d Pos = FVector3d::ZeroVector;
 		FVector3d Vel = FVector3d::ZeroVector;
 		double Life = 0.0;
@@ -88,6 +93,8 @@ private:
 		double MaxOpacity = 0.45;
 		double Buoyancy = 0.65;
 		double Drag = 1.4;
+		double CurlAmp = 0.45;
+		double CurlPhase = 0.0;
 	};
 
 	struct FWaterDrop
@@ -110,13 +117,15 @@ private:
 		FVector3d AngVel = FVector3d::ZeroVector;
 		FVector3d Scale = FVector3d(0.05, 0.015, 0.04);
 		FLinearColor Color = FLinearColor::White;
+		float BendAmount = 0.65f;
+		float TwistAmount = 0.45f;
 	};
 
-	static constexpr int32 MaxSparks = 340;
-	static constexpr int32 MaxClouds = 220;
+	static constexpr int32 MaxSparks = 460;
+	static constexpr int32 MaxClouds = 260;
 	static constexpr int32 MaxDrops = 160;
-	static constexpr int32 MaxDebris = 200;
-	static constexpr int32 MaxGlassDebris = 140;
+	static constexpr int32 MaxDebris = 220;
+	static constexpr int32 MaxGlassDebris = 160;
 	static constexpr int32 MaxSkidQuads = 600;
 
 	TArray<FSparkParticle> Sparks;
@@ -126,6 +135,15 @@ private:
 	TArray<FDebrisShard> GlassDebris;
 	int32 DebrisCursor = 0;
 	int32 GlassDebrisCursor = 0;
+
+	// Monotonic FX clock for turbulent wind curl & spark light flicker
+	double SimVFXTime = 0.0;
+
+	// Dynamic Lumen Impact Spark Flash Light state
+	double ImpactFlashTimer = 0.0;
+	double ImpactFlashDuration = 0.11;
+	double ImpactFlashPeakIntensity = 0.0;
+	FVector ImpactFlashPosUE = FVector::ZeroVector;
 
 	// Coolant / oil puddle state
 	bool bPuddleAnchored = false;
@@ -142,6 +160,12 @@ private:
 	TArray<FVector2D> SkidUVs;
 	TArray<FLinearColor> SkidColors;
 	bool bSkidDirty = false;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UPointLightComponent> ImpactFlashLight;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UPointLightComponent> BrakeGlowLight;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UProceduralMeshComponent> SparkMesh;
@@ -194,6 +218,7 @@ private:
 
 	void SpawnSecondaryBounceSpark(const FVector3d& Pos, const FVector3d& Vel);
 	void BuildPuddleQuad();
+	void UpdateDynamicLights(double Dt, const KineticSim::FKineticSoftBodyCar& Car);
 	void StepAndUploadSparks(double Dt, const KineticSim::FKineticPhysicsWorld& World, const FVector& CameraPosUE);
 	void StepAndUploadClouds(double Dt, const FVector& CameraPosUE, const FVector& CameraRightUE, const FVector& CameraUpUE);
 	void StepAndUploadWaterDrops(double Dt);

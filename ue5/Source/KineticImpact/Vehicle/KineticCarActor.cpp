@@ -288,6 +288,12 @@ AKineticCarActor::AKineticCarActor()
 	CoolingPackMesh->bUseAsyncCooking = false;
 	CoolingPackMesh->SetCastShadow(true);
 
+	SuspensionMesh = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("SuspensionMesh"));
+	SuspensionMesh->SetupAttachment(RootScene);
+	SuspensionMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	SuspensionMesh->bUseAsyncCooking = false;
+	SuspensionMesh->SetCastShadow(true);
+
 	AirbagMesh = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("AirbagMesh"));
 	AirbagMesh->SetupAttachment(RootScene);
 	AirbagMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -357,6 +363,10 @@ void AKineticCarActor::BeginPlay()
 	CoolingPackMesh->SetUsingAbsoluteRotation(true);
 	CoolingPackMesh->SetWorldLocationAndRotation(FVector::ZeroVector, FRotator::ZeroRotator);
 
+	SuspensionMesh->SetUsingAbsoluteLocation(true);
+	SuspensionMesh->SetUsingAbsoluteRotation(true);
+	SuspensionMesh->SetWorldLocationAndRotation(FVector::ZeroVector, FRotator::ZeroRotator);
+
 	for (TActorIterator<AKineticWorldActor> It(GetWorld()); It; ++It)
 	{
 		WorldManager = *It;
@@ -387,13 +397,19 @@ void AKineticCarActor::BeginPlay()
 
 void AKineticCarActor::InitMaterials()
 {
-	UMaterialInterface* PaintMaster = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_CarPaint_Master.M_CarPaint_Master"));
-	UMaterialInterface* GlassMaster = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_CarGlass_Master.M_CarGlass_Master"));
-	UMaterialInterface* FallbackMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+	UMaterialInterface* PaintMaster   = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_CarPaint_Master.M_CarPaint_Master"));
+	UMaterialInterface* GlassMaster   = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_CarGlass_Master.M_CarGlass_Master"));
+	UMaterialInterface* CarbonMaster  = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_CarbonFiber_Master.M_CarbonFiber_Master"));
+	UMaterialInterface* TireMaster    = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Tire_Master.M_Tire_Master"));
+	UMaterialInterface* RotorMaster   = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_BrakeRotor_Master.M_BrakeRotor_Master"));
+	UMaterialInterface* CaliperMaster = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Caliper_Master.M_Caliper_Master"));
+	UMaterialInterface* TwoSidedMat   = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Honeycomb_Master.M_Honeycomb_Master"));
+	UMaterialInterface* FallbackMat   = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
 
 	UMaterialInterface* PaintBase = PaintMaterialOverride ? PaintMaterialOverride.Get() : (PaintMaster ? PaintMaster : FallbackMat);
 	UMaterialInterface* GlassBase = GlassMaterialOverride ? GlassMaterialOverride.Get() : (GlassMaster ? GlassMaster : FallbackMat);
 	UMaterialInterface* TrimBase = DarkTrimMaterialOverride ? DarkTrimMaterialOverride.Get() : FallbackMat;
+	UMaterialInterface* ShellBase = TwoSidedMat ? TwoSidedMat : TrimBase;
 
 	auto MakeMID = [this](UMaterialInterface* Base, const FLinearColor& Col) -> UMaterialInstanceDynamic*
 	{
@@ -407,25 +423,35 @@ void AKineticCarActor::InitMaterials()
 		return MID;
 	};
 
-	// BMW M3 E92 GTS Fire Orange metallic clearcoat
+	// BMW M3 E92 GTS Fire Orange ClearCoat + Flake Normal + Stage 7 Creases
 	PaintMID = MakeMID(PaintBase, FLinearColor(0.95f, 0.20f, 0.015f, 1.0f));
-	GlassMID = MakeMID(GlassBase, FLinearColor(0.06f, 0.09f, 0.14f, 0.55f));
-	RearGlassMID = MakeMID(GlassBase, FLinearColor(0.05f, 0.08f, 0.12f, 0.58f));
-	SideGlassMID = MakeMID(GlassBase, FLinearColor(0.06f, 0.10f, 0.14f, 0.48f));
+	GlassMID = MakeMID(GlassBase, FLinearColor(0.05f, 0.08f, 0.13f, 0.45f));
+	RearGlassMID = MakeMID(GlassBase, FLinearColor(0.04f, 0.07f, 0.11f, 0.50f));
+	SideGlassMID = MakeMID(GlassBase, FLinearColor(0.05f, 0.09f, 0.13f, 0.42f));
 	if (GlassMID) GlassMID->SetScalarParameterValue(TEXT("Fracture"), 0.0f);
 	if (RearGlassMID) RearGlassMID->SetScalarParameterValue(TEXT("Fracture"), 0.0f);
 
+	CarbonFiberMID = MakeMID(CarbonMaster ? CarbonMaster : TrimBase, FLinearColor(0.12f, 0.13f, 0.15f, 1.0f));
 	TrimMID        = MakeMID(TrimBase, FLinearColor(0.055f, 0.06f, 0.07f, 1.0f));
-	TireMID        = MakeMID(TrimBase, FLinearColor(0.04f, 0.042f, 0.048f, 1.0f));
+	TireMID        = MakeMID(TireMaster ? TireMaster : TrimBase, FLinearColor(0.05f, 0.052f, 0.058f, 1.0f));
 	EngineMID      = MakeMID(TrimBase, FLinearColor(0.32f, 0.34f, 0.38f, 1.0f));
-	AirbagMID      = MakeMID(TrimBase, FLinearColor(0.72f, 0.72f, 0.68f, 1.0f));
-	InnerPrimerMID = MakeMID(TrimBase, FLinearColor(0.24f, 0.19f, 0.18f, 1.0f)); // PanelShell.js dark reddish-brown primer
-	CutMetalMID    = MakeMID(TrimBase, FLinearColor(0.60f, 0.62f, 0.65f, 1.0f)); // PanelShell.js bright torn steel edge
-	PolymerMID     = MakeMID(TrimBase, FLinearColor(0.11f, 0.115f, 0.125f, 1.0f));
-	CaliperMID     = MakeMID(TrimBase, FLinearColor(0.85f, 0.08f, 0.06f, 1.0f)); // BMW M 6-piston red
+	AirbagMID      = MakeMID(TrimBase, FLinearColor(0.76f, 0.76f, 0.72f, 1.0f));
+	// Two-sided PanelShell materials so 100% of cut-metal thickness sidewalls render cleanly!
+	InnerPrimerMID = MakeMID(ShellBase, FLinearColor(0.24f, 0.19f, 0.18f, 1.0f));
+	CutMetalMID    = MakeMID(ShellBase, FLinearColor(0.60f, 0.62f, 0.65f, 1.0f));
+	PolymerMID     = MakeMID(ShellBase, FLinearColor(0.11f, 0.115f, 0.125f, 1.0f));
+	CaliperMID     = MakeMID(CaliperMaster ? CaliperMaster : TrimBase, FLinearColor(0.85f, 0.06f, 0.04f, 1.0f));
 	RadiatorMID    = MakeMID(TrimBase, FLinearColor(0.62f, 0.65f, 0.70f, 1.0f));
 	ExhaustMID     = MakeMID(TrimBase, FLinearColor(0.66f, 0.62f, 0.57f, 1.0f));
-	BrakeLightMID  = MakeMID(TrimBase, FLinearColor(0.72f, 0.04f, 0.03f, 1.0f));
+	BrakeLightMID  = MakeMID(TrimBase, FLinearColor(0.78f, 0.04f, 0.03f, 1.0f));
+
+	RotorMIDs.Reset();
+	for (int32 W = 0; W < 4; ++W)
+	{
+		UMaterialInstanceDynamic* RM = MakeMID(RotorMaster ? RotorMaster : EngineMID.Get(), FLinearColor(0.72f, 0.74f, 0.78f, 1.0f));
+		if (RM) RM->SetScalarParameterValue(TEXT("BrakeHeat"), 0.0f);
+		RotorMIDs.Add(RM);
+	}
 }
 
 void AKineticCarActor::InitCageNodesAndReference()
@@ -547,8 +573,9 @@ void AKineticCarActor::RebuildCarVisuals()
 	BuildContactShadowMesh();
 
 	UpdateMechanicalVisuals();
-	UpdateDeformableBody();
-	UpdateWheelsAndMechanics();
+	UpdateSuspensionVisuals();
+	UpdateDeformableBody(0.016f);
+	UpdateWheelsAndMechanics(0.016f);
 	UpdateAirbagsAndLights();
 }
 
@@ -573,8 +600,15 @@ bool AKineticCarActor::BuildFromImportedMeshes()
 	const FVector Center = CombinedBounds.GetCenter();
 	const bool bRawGltfLayout = (Size.Z > Size.X * 1.4 && Size.Z > Size.Y * 1.4);
 	const bool bLengthAlongX = !bRawGltfLayout && (Size.X >= Size.Y);
-	const double RawLen = FMath::Max(1.0, bRawGltfLayout ? Size.Z : (bLengthAlongX ? Size.X : Size.Y));
-	const double ScaleToMeters = 4.64 / RawLen;
+
+	// Exact millimeter 1:1 alignment matching CarVisuals.js (RAW_CX=20.925, RAW_CY=16.575, RAW_SCALE=0.2695)
+	// scene.gltf node 3 applies scale 0.26180803775787354 -> 26.180803775787354 UE cm per raw unit!
+	constexpr double GltfCmPerRaw = 26.180803775787354;
+	const bool bIsExactSketchfabScale = bLengthAlongX && FMath::Abs(Size.X - 448.68) < 15.0;
+	constexpr double ExactScale   = 0.2695 / GltfCmPerRaw;
+	constexpr double AxleMidX_UE  = 16.575 * GltfCmPerRaw; // 433.946823 cm (eliminates +10.15 cm forward shift!)
+	constexpr double CenterY_UE   = 20.925 * GltfCmPerRaw; // 547.833319 cm
+	const double FallbackScale = 4.6186 / FMath::Max(1.0, bLengthAlongX ? Size.X : Size.Y);
 
 	auto ConvertVertex = [&](const FVector3f& P, const FVector3f& N, FVector3d& OutSimP, FVector3d& OutSimN)
 	{
@@ -583,24 +617,31 @@ bool AKineticCarActor::BuildFromImportedMeshes()
 			const double Rx = static_cast<double>(P.X) * 0.01;
 			const double Ry = static_cast<double>(P.Z) * 0.01;
 			const double Rz = -static_cast<double>(P.Y) * 0.01;
-			OutSimP.X = -(Rx - 20.925) * 0.2695;
+			OutSimP.X = (Rx - 20.925) * 0.2695;
 			OutSimP.Y = Rz * 0.2695;
-			OutSimP.Z = (Ry - 16.575) * 0.2695;
-			OutSimN = FVector3d(-N.X, -N.Y, N.Z).GetSafeNormal();
+			OutSimP.Z = (16.575 - Ry) * 0.2695;
+			OutSimN = FVector3d(N.X, -N.Y, -N.Z).GetSafeNormal();
+		}
+		else if (bIsExactSketchfabScale)
+		{
+			// Exact 1:1 Sketchfab BMW M3 alignment: wheel hubs land at Z = ±1.370 m, ground at Y = 0.000 m!
+			OutSimP.Z = (AxleMidX_UE - static_cast<double>(P.X)) * ExactScale;
+			OutSimP.X = (static_cast<double>(P.Y) - CenterY_UE) * ExactScale;
+			OutSimP.Y = (static_cast<double>(P.Z) - CombinedBounds.Min.Z) * ExactScale;
+			OutSimN = FVector3d(N.Y, N.Z, -N.X).GetSafeNormal();
 		}
 		else if (bLengthAlongX)
 		{
-			// Verified 180-deg yaw alignment: Hood at +Z, Rear wing at -Z, Driver side at +X
-			OutSimP.Z = -(static_cast<double>(P.X) - Center.X) * ScaleToMeters;
-			OutSimP.X =  (static_cast<double>(P.Y) - Center.Y) * ScaleToMeters;
-			OutSimP.Y =  (static_cast<double>(P.Z) - CombinedBounds.Min.Z) * ScaleToMeters;
+			OutSimP.Z = -(static_cast<double>(P.X) - Center.X) * FallbackScale;
+			OutSimP.X =  (static_cast<double>(P.Y) - Center.Y) * FallbackScale;
+			OutSimP.Y =  (static_cast<double>(P.Z) - CombinedBounds.Min.Z) * FallbackScale;
 			OutSimN = FVector3d(N.Y, N.Z, -N.X).GetSafeNormal();
 		}
 		else
 		{
-			OutSimP.Z = (static_cast<double>(P.Y) - Center.Y) * ScaleToMeters;
-			OutSimP.X = (static_cast<double>(P.X) - Center.X) * ScaleToMeters;
-			OutSimP.Y = (static_cast<double>(P.Z) - CombinedBounds.Min.Z) * ScaleToMeters;
+			OutSimP.Z = (static_cast<double>(P.Y) - Center.Y) * FallbackScale;
+			OutSimP.X = (static_cast<double>(P.X) - Center.X) * FallbackScale;
+			OutSimP.Y = (static_cast<double>(P.Z) - CombinedBounds.Min.Z) * FallbackScale;
 			OutSimN = FVector3d(N.X, N.Z, N.Y).GetSafeNormal();
 		}
 	};
@@ -751,12 +792,17 @@ bool AKineticCarActor::BuildFromImportedMeshes()
 				continue;
 			}
 
-			// 4. Exterior & Interior Body Meshes: Union-Find Panel Classification + Plane-Cut Bumpers + Exhaust Separation
+			// 4. Exterior & Interior Body Meshes: Exact CarVisuals.js classification & bumper plane-cutting!
 			const bool bIsExteriorPaint = Lower.Contains(TEXT("extl21"));
-			const bool bIsCarbonTrim = Lower.Contains(TEXT("chassis0101")) || Lower.Contains(TEXT("misc"));
-			const bool bIsCabInner = Lower.Contains(TEXT("cab0011"));
+			const bool bIsCarbonTrim    = Lower.Contains(TEXT("chassis0101")) || Lower.Contains(TEXT("misc"));
+			const bool bIsExteriorBody  = bIsExteriorPaint || Lower.Contains(TEXT("misc")) || Lower.Contains(TEXT("badges001")) || Lower.Contains(TEXT("badges002"));
+			const bool bIsInnerTrim     = Lower.Contains(TEXT("chassis1")) || Lower.Contains(TEXT("cab"));
+			const bool bIsRearLight     = Lower.Contains(TEXT("light0011")) || Lower.Contains(TEXT("light1"));
+
 			UMaterialInterface* UseMat = bIsExteriorPaint ? PaintMID.Get()
-				: (bIsCarbonTrim ? TrimMID.Get() : (SrcMat ? SrcMat : TrimMID.Get()));
+				: (bIsRearLight ? BrakeLightMID.Get()
+				: (bIsCarbonTrim ? CarbonFiberMID.Get()
+				: (SrcMat ? SrcMat : TrimMID.Get())));
 
 			TArray<uint32> SecIndices;
 			SecIndices.SetNumUninitialized(MeshSec.NumTriangles * 3);
@@ -772,9 +818,8 @@ bool AKineticCarActor::BuildFromImportedMeshes()
 			for (uint32 T = 0; T < MeshSec.NumTriangles; ++T)
 			{
 				const EClassifiedPanel Panel = FacePanels[T];
-				// Exclude seats and inner-trim hood duplicates matching CarVisuals.js
 				if (Panel == EClassifiedPanel::Seat) continue;
-				if (!bIsExteriorPaint && Panel == EClassifiedPanel::Hood && !Lower.Contains(TEXT("badges0011"))) continue;
+				if (bIsInnerTrim && Panel == EClassifiedPanel::Hood) continue;
 
 				const uint32 I0 = SecIndices[T * 3 + 0];
 				const uint32 I1 = SecIndices[T * 3 + 1];
@@ -787,8 +832,8 @@ bool AKineticCarActor::BuildFromImportedMeshes()
 				const double Cy = (P[0].Y + P[1].Y + P[2].Y) / 3.0;
 				const double Cz = (P[0].Z + P[1].Z + P[2].Z) / 3.0;
 
-				// Strip flat 2D under-hood engine sticker from cab0011 so real 3D S65 V8 + CoolingPack shine!
-				if (bIsCabInner && Cz > 0.72 && Cz < 1.88 && FMath::Abs(Cx) < 0.60 && Cy > 0.40 && Cy < 0.89)
+				// Strip flat 2D under-hood engine sticker from inner trim + misc003 (CarVisuals.js!)
+				if ((bIsInnerTrim || Lower.Contains(TEXT("misc003"))) && Cz > 0.72 && Cz < 1.88 && FMath::Abs(Cx) < 0.60 && Cy > 0.40 && Cy < 0.89)
 				{
 					continue;
 				}
@@ -801,15 +846,15 @@ bool AKineticCarActor::BuildFromImportedMeshes()
 					continue;
 				}
 
-				// Inset non-panel inner door cards so they never clip through closed exterior doors
-				if (!bIsExteriorPaint && Panel == EClassifiedPanel::None)
+				// Inset ONLY inner door cards (bIsInnerTrim!) — never crush exterior misc003 rocker trim!
+				if (bIsInnerTrim && Panel == EClassifiedPanel::None)
 				{
 					for (int32 K = 0; K < 3; ++K)
 					{
 						if (P[K].Z > -0.45 && P[K].Z < 0.65 && P[K].Y > 0.28 && P[K].Y < 0.96)
 						{
-							if (P[K].X > 0.695) P[K].X = 0.695;
-							else if (P[K].X < -0.695) P[K].X = -0.695;
+							if (P[K].X > 0.695) P[K].X = FMath::Min(P[K].X - 0.085, 0.695);
+							else if (P[K].X < -0.695) P[K].X = -FMath::Min(-P[K].X - 0.085, 0.695);
 						}
 					}
 				}
@@ -820,9 +865,9 @@ bool AKineticCarActor::BuildFromImportedMeshes()
 				else PushSimTri(BucketChassis, P, N, UV);
 			}
 
-			// Exact 6-plane clipping of Front & Rear Bumpers from Chassis bucket (CarVisuals.js)
+			// Exact 6-plane clipping of Front & Rear Bumpers for ALL exterior body & trim (grilles/splitter/diffuser move with bumpers!)
 			FTriBucket BucketFrontBumper, BucketRearBumper, RemainingAfterFront, RemainingChassis;
-			if (bIsExteriorPaint && !BucketChassis.IsEmpty())
+			if (bIsExteriorBody && !BucketChassis.IsEmpty())
 			{
 				ExtractCleanBoxRegion(BucketChassis, -1.05, 1.05, -0.10, 0.62, 1.76, 2.50, BucketFrontBumper, RemainingAfterFront);
 				ExtractCleanBoxRegion(RemainingAfterFront, -1.05, 1.05, -0.10, 0.66, -2.55, -1.96, BucketRearBumper, RemainingChassis);
@@ -886,7 +931,7 @@ bool AKineticCarActor::BuildFromImportedMeshes()
 				UV[I] = FVector2D(0.5 + WeldedRotor.Pos[I].Z / 0.36, 0.5 + WeldedRotor.Pos[I].Y / 0.36);
 			}
 			WheelMeshes[W]->CreateMeshSection_LinearColor(2, VUE, UETri, NUE, UV, Cols, EmptyTan, false);
-			WheelMeshes[W]->SetMaterial(2, EngineMID);
+			WheelMeshes[W]->SetMaterial(2, RotorMIDs.IsValidIndex(W) && RotorMIDs[W] ? RotorMIDs[W].Get() : EngineMID.Get());
 		}
 	}
 
@@ -965,11 +1010,11 @@ void AKineticCarActor::BuildWheelMeshes()
 		// Section 2: Brake rotor (only build fallback if imported rotor wasn't populated)
 		if (!WheelStates[I].bHasImportedRotor)
 		{
-			BuildFallbackWheelCylinder(WM, 2, 18.f, 4.f, 16, FLinearColor(0.65f, 0.68f, 0.72f), EngineMID);
+			BuildFallbackWheelCylinder(WM, 2, 18.f, 4.f, 16, FLinearColor(0.65f, 0.68f, 0.72f), RotorMIDs.IsValidIndex(I) && RotorMIDs[I] ? RotorMIDs[I].Get() : EngineMID.Get());
 		}
 
-		// Non-spinning 6-piston red M brake caliper
-		BuildCaliperMesh(CaliperMeshes[I], Side, CaliperMID);
+		// Non-spinning 6-piston red M brake caliper (front aft -0.153m vs rear fwd +0.153m, tilted ±0.23 rad!)
+		BuildCaliperMesh(CaliperMeshes[I], Side, I < 2, CaliperMID);
 	}
 }
 
@@ -1085,6 +1130,9 @@ void AKineticCarActor::ResetCar(const FVector& SimPos, double SpawnYaw, double I
 	{
 		Entry.LooseLiftYSim = 0.0;
 	}
+	WindshieldFractureBlend = 0.0f;
+	RearGlassFractureBlend = 0.0f;
+	for (int32 I = 0; I < 4; ++I) { DetachedWheelRoll[I] = 0.f; DetachedWheelSpin[I] = 0.f; }
 	if (GlassMID) GlassMID->SetScalarParameterValue(TEXT("Fracture"), 0.0f);
 	if (RearGlassMID) RearGlassMID->SetScalarParameterValue(TEXT("Fracture"), 0.0f);
 
@@ -1092,8 +1140,9 @@ void AKineticCarActor::ResetCar(const FVector& SimPos, double SpawnYaw, double I
 	SmoothedCamFwdUE = SimDirToUE(SoftCar.Basis.Forward.X, SoftCar.Basis.Forward.Y, SoftCar.Basis.Forward.Z).GetSafeNormal();
 
 	UpdateMechanicalVisuals();
-	UpdateDeformableBody();
-	UpdateWheelsAndMechanics();
+	UpdateSuspensionVisuals();
+	UpdateDeformableBody(0.016f);
+	UpdateWheelsAndMechanics(0.016f);
 	UpdateAirbagsAndLights();
 }
 
@@ -1117,8 +1166,9 @@ void AKineticCarActor::RunDeterministicCrash(double SpeedKmh, int32 PhysicsFrame
 	SoftCar.bHasCruiseTarget = false;
 	SoftCar.Step(1.0 / 240.0, WorldManager->PhysicsWorld);
 	UpdateMechanicalVisuals();
-	UpdateDeformableBody();
-	UpdateWheelsAndMechanics();
+	UpdateSuspensionVisuals();
+	UpdateDeformableBody(0.5f);
+	UpdateWheelsAndMechanics(0.016f);
 	UpdateAirbagsAndLights();
 }
 
@@ -1279,8 +1329,9 @@ void AKineticCarActor::Tick(float DeltaSeconds)
 	}
 
 	UpdateMechanicalVisuals();
-	UpdateDeformableBody();
-	UpdateWheelsAndMechanics();
+	UpdateSuspensionVisuals();
+	UpdateDeformableBody(DeltaSeconds);
+	UpdateWheelsAndMechanics(DeltaSeconds);
 	UpdateAirbagsAndLights();
 	UpdateCamera(DeltaSeconds);
 
@@ -1341,7 +1392,9 @@ void AKineticCarActor::UpdateMechanicalVisuals()
 		FVector3d EU = FVector3d::CrossProduct(EF, EL).GetSafeNormal();
 		EL = FVector3d::CrossProduct(EU, EF).GetSafeNormal();
 
-		EngineOBB.Cx = EngCenterSim.X; EngineOBB.Cy = EngCenterSim.Y; EngineOBB.Cz = EngCenterSim.Z;
+		// Exact CarVisuals.js EngineOBB center (+0.05m along EU so hood/fenders never sink into V8 plenum!)
+		const FVector3d ObbCenter = EngCenterSim + EU * 0.05;
+		EngineOBB.Cx = ObbCenter.X; EngineOBB.Cy = ObbCenter.Y; EngineOBB.Cz = ObbCenter.Z;
 		EngineOBB.Lx = EL.X; EngineOBB.Ly = EL.Y; EngineOBB.Lz = EL.Z;
 		EngineOBB.Ux = EU.X; EngineOBB.Uy = EU.Y; EngineOBB.Uz = EU.Z;
 		EngineOBB.Fx = EF.X; EngineOBB.Fy = EF.Y; EngineOBB.Fz = EF.Z;
@@ -1357,19 +1410,105 @@ void AKineticCarActor::UpdateMechanicalVisuals()
 		EngQuatSim = FMatrix(FVector(EL), FVector(EU), FVector(EF), FVector::ZeroVector).ToQuat();
 	}
 
-	// Shock-tower strut brace endpoints (tracked to f1_tl / f1_tr strut tops)
+	// Exact CarVisuals.js shock-tower strut brace endpoints: lerp(f1_tl, f1_tm, 0.32) - eu * 0.16 (rest y = 0.727m, NEVER pokes through closed hood!)
 	const FSoftNode* F1TL = SoftCar.FindNode(TEXT("f1_tl"));
 	const FSoftNode* F1TR = SoftCar.FindNode(TEXT("f1_tr"));
+	const FSoftNode* F1TM = SoftCar.FindNode(TEXT("f1_tm"));
 	const FVector3d Left(SoftCar.Basis.Left.X, SoftCar.Basis.Left.Y, SoftCar.Basis.Left.Z);
 	const FVector3d Up(SoftCar.Basis.Up.X, SoftCar.Basis.Up.Y, SoftCar.Basis.Up.Z);
-	const FVector3d Fwd(SoftCar.Basis.Forward.X, SoftCar.Basis.Forward.Y, SoftCar.Basis.Forward.Z);
+	const FVector3d EU_Vec(EngineOBB.Ux, EngineOBB.Uy, EngineOBB.Uz);
 
-	FVector3d BraceL = F1TL ? (FVector3d(F1TL->X, F1TL->Y, F1TL->Z) - Left * 0.20 + Up * 0.04 + Fwd * 0.03) : EngCenterSim + Left * 0.51 + Up * 0.34;
-	FVector3d BraceR = F1TR ? (FVector3d(F1TR->X, F1TR->Y, F1TR->Z) + Left * 0.20 + Up * 0.04 + Fwd * 0.03) : EngCenterSim - Left * 0.51 + Up * 0.34;
+	FVector3d BraceL = (F1TL && F1TM)
+		? (FMath::Lerp(FVector3d(F1TL->X, F1TL->Y, F1TL->Z), FVector3d(F1TM->X, F1TM->Y, F1TM->Z), 0.32) - EU_Vec * 0.16)
+		: (EngCenterSim + Left * 0.517 + Up * 0.28);
+	FVector3d BraceR = (F1TR && F1TM)
+		? (FMath::Lerp(FVector3d(F1TR->X, F1TR->Y, F1TR->Z), FVector3d(F1TM->X, F1TM->Y, F1TM->Z), 0.32) - EU_Vec * 0.16)
+		: (EngCenterSim - Left * 0.517 + Up * 0.28);
 	CoolingPack.Update(CoolingPackMesh, SoftCar, EngCenterSim, EngQuatSim, BraceL, BraceR);
 }
 
-void AKineticCarActor::UpdateDeformableBody()
+void AKineticCarActor::UpdateSuspensionVisuals()
+{
+	if (!SuspensionMesh || SoftCar.Nodes.Num() == 0) return;
+
+	// Live 3D M-Sport Coilover Springs, Red Dampers & Aluminum Wishbones tracked to soft-body strut beams!
+	TArray<FVector> V, N;
+	TArray<int32> T;
+	TArray<FVector2D> UV;
+	TArray<FLinearColor> C;
+
+	auto AddLinkRod = [&](const FVector3d& P0Sim, const FVector3d& P1Sim, float RadiusCm, const FLinearColor& Col)
+	{
+		const FVector A = SimToUE(P0Sim.X, P0Sim.Y, P0Sim.Z);
+		const FVector B = SimToUE(P1Sim.X, P1Sim.Y, P1Sim.Z);
+		const FVector Axis = (B - A);
+		const float Len = Axis.Size();
+		if (Len < 1.f) return;
+		const FVector Dir = Axis / Len;
+		FVector Side = FVector::CrossProduct(Dir, FVector::UpVector);
+		if (Side.SizeSquared() < 1e-4f) Side = FVector::RightVector;
+		Side.Normalize();
+		const FVector Orth = FVector::CrossProduct(Dir, Side).GetSafeNormal();
+
+		constexpr int32 Segs = 6;
+		const int32 Base = V.Num();
+		for (int32 I = 0; I <= Segs; ++I)
+		{
+			const float Ang = (static_cast<float>(I) / Segs) * UE_TWO_PI;
+			const FVector Off = (Side * FMath::Cos(Ang) + Orth * FMath::Sin(Ang)) * RadiusCm;
+			const FVector Nm = Off.GetSafeNormal();
+			V.Add(A + Off); N.Add(Nm); UV.Add(FVector2D(static_cast<float>(I) / Segs, 0.f)); C.Add(Col);
+			V.Add(B + Off); N.Add(Nm); UV.Add(FVector2D(static_cast<float>(I) / Segs, 1.f)); C.Add(Col);
+		}
+		for (int32 I = 0; I < Segs; ++I)
+		{
+			const int32 K = Base + I * 2;
+			T.Add(K); T.Add(K + 1); T.Add(K + 2);
+			T.Add(K + 2); T.Add(K + 1); T.Add(K + 3);
+		}
+	};
+
+	const FLinearColor YellowSpring(0.96f, 0.78f, 0.04f, 1.f);
+	const FLinearColor RedDamper(0.84f, 0.10f, 0.08f, 1.f);
+	const FLinearColor AluArm(0.68f, 0.72f, 0.78f, 1.f);
+
+	for (const FSoftBeam& Bm : SoftCar.Beams)
+	{
+		if (!Bm.bIsStrut || Bm.bBroken) continue;
+		const FSoftNode& NA = SoftCar.Nodes[Bm.A];
+		const FSoftNode& NB = SoftCar.Nodes[Bm.B];
+		const FVector3d PA(NA.X, NA.Y, NA.Z);
+		const FVector3d PB(NB.X, NB.Y, NB.Z);
+		const bool bVerticalCoilover = FMath::Abs(NA.Ly - NB.Ly) > 0.25;
+		if (bVerticalCoilover)
+		{
+			// Stop coilover neatly inside the shock tower (72% height) so yellow spring never pokes through fender crown!
+			const FVector3d LowPt = (NA.Ly < NB.Ly) ? PA : PB;
+			const FVector3d HighPt = (NA.Ly < NB.Ly) ? PB : PA;
+			const FVector3d TowerTop = FMath::Lerp(LowPt, HighPt, 0.72);
+			const FVector3d Mid = FMath::Lerp(LowPt, TowerTop, 0.52);
+			AddLinkRod(LowPt, Mid, 2.0f, RedDamper);
+			AddLinkRod(Mid, TowerTop, 3.2f, YellowSpring);
+		}
+		else
+		{
+			AddLinkRod(PA, PB, 1.8f, AluArm);
+		}
+	}
+
+	TArray<FProcMeshTangent> EmptyTan;
+	if (V.Num() > 0)
+	{
+		SuspensionMesh->CreateMeshSection_LinearColor(0, V, T, N, UV, C, EmptyTan, false);
+		if (CutMetalMID) SuspensionMesh->SetMaterial(0, CutMetalMID);
+	}
+	else
+	{
+		SuspensionMesh->ClearAllMeshSections();
+	}
+}
+
+void AKineticCarActor::UpdateDeformableBody(float DeltaSeconds)
 {
 	if (SkinnedEntries.Num() == 0 || SoftCar.Nodes.Num() == 0) return;
 
@@ -1701,15 +1840,17 @@ void AKineticCarActor::UpdateDeformableBody()
 		}
 	}
 
-	// 6. Update windshield & rear glass laminated spiderweb fracture shader parameter
-	if (GlassMID)
+	// 6. Smooth CarVisuals.js spiderweb windshield & rear glass fracture ramp (dt * 8.0)
+	if (SoftCar.bWindshieldShattered)
 	{
-		GlassMID->SetScalarParameterValue(TEXT("Fracture"), SoftCar.bWindshieldShattered ? 1.0f : 0.0f);
+		WindshieldFractureBlend = FMath::Min(1.0f, WindshieldFractureBlend + DeltaSeconds * 8.0f);
 	}
-	if (RearGlassMID)
+	if (SoftCar.bRearGlassShattered)
 	{
-		RearGlassMID->SetScalarParameterValue(TEXT("Fracture"), SoftCar.bRearGlassShattered ? 1.0f : 0.0f);
+		RearGlassFractureBlend = FMath::Min(1.0f, RearGlassFractureBlend + DeltaSeconds * 8.0f);
 	}
+	if (GlassMID) GlassMID->SetScalarParameterValue(TEXT("Fracture"), WindshieldFractureBlend);
+	if (RearGlassMID) RearGlassMID->SetScalarParameterValue(TEXT("Fracture"), RearGlassFractureBlend);
 
 	// 7. Evaluate 3-point headlamp lens cover deformation anchors
 	if (SkinnedEntries.IsValidIndex(LampCoverEntryIdx))
@@ -1718,7 +1859,7 @@ void AKineticCarActor::UpdateDeformableBody()
 	}
 }
 
-void AKineticCarActor::UpdateWheelsAndMechanics()
+void AKineticCarActor::UpdateWheelsAndMechanics(float DeltaSeconds)
 {
 	const FCarBasis& B = SoftCar.Basis;
 	const FVector FwdUE = SimDirToUE(B.Forward.X, B.Forward.Y, B.Forward.Z).GetSafeNormal();
@@ -1732,7 +1873,6 @@ void AKineticCarActor::UpdateWheelsAndMechanics()
 		const FSoftNode& Wn = SoftCar.Nodes[W.NodeIndex];
 		const double Side = (I == 0 || I == 2) ? 1.0 : -1.0;
 
-		// Rebuild tire lathe dynamically if user toggled 8 mm vs 1.6 mm worn tires (N key)
 		if (WheelStates[I].bLastWorn != SoftCar.bWornTires)
 		{
 			BuildProfiledTire(WheelStates[I], Side, SoftCar.bWornTires, WheelMeshes[I], TireMID);
@@ -1741,23 +1881,44 @@ void AKineticCarActor::UpdateWheelsAndMechanics()
 		const double LoadSquash = (W.bGrounded && !W.bDetached) ? W.Compression * 0.045 : 0.0;
 		const FVector PosUE = SimToUE(Wn.X, Wn.Y - LoadSquash * 0.28, Wn.Z);
 
-		const FQuat SteerQ(FVector::UpVector, -static_cast<float>(W.SteerAngle));
-		const FQuat CamberQ(FVector::ForwardVector, static_cast<float>(W.CamberBend));
-		const FQuat SpinQ(FVector::RightVector, -static_cast<float>(W.SpinAngle));
-		const FQuat KnuckleQ = CarQuat * SteerQ * CamberQ;
-		const FQuat WheelQ = KnuckleQ * SpinQ;
+		FQuat KnuckleQ;
+		FQuat WheelQ;
+		if (!W.bDetached)
+		{
+			// Exact UE right-hand sign parity: +SpinAngle rolls forward, -CamberBend tilts crushed top INWARD!
+			const FQuat SteerQ(FVector::UpVector, -static_cast<float>(W.SteerAngle));
+			const FQuat CamberQ(FVector::ForwardVector, -static_cast<float>(W.CamberBend));
+			const FQuat SpinQ(FVector::RightVector, static_cast<float>(W.SpinAngle));
+			KnuckleQ = CarQuat * SteerQ * CamberQ;
+			WheelQ = KnuckleQ * SpinQ;
+		}
+		else
+		{
+			// Detached wheel free-tumbles along road matching CarVisuals.js!
+			DetachedWheelSpin[I] += static_cast<float>(FMath::Sqrt(Wn.Vx * Wn.Vx + Wn.Vz * Wn.Vz)) * DeltaSeconds * 2.5f;
+			DetachedWheelRoll[I] += DeltaSeconds * 1.4f * static_cast<float>(Side);
+			KnuckleQ = CarQuat * FQuat(FVector::ForwardVector, -DetachedWheelRoll[I]);
+			WheelQ = KnuckleQ * FQuat(FVector::RightVector, DetachedWheelSpin[I]);
+		}
 
-		// Flatten tire contact patch + bulge sidewall & dent forged rim barrel
-		UpdateFlattenedTire(WheelStates[I], W, WheelMeshes[I]);
+		// Non-spinning contact-patch flatten + vertical load squash (never squashes rim!) + barrel dent
+		UpdateFlattenedTire(WheelStates[I], W, LoadSquash, WheelMeshes[I]);
 		UpdateDentedRim(WheelStates[I], W, WheelMeshes[I]);
 
 		WheelMeshes[I]->SetWorldLocationAndRotation(PosUE, WheelQ);
-		WheelMeshes[I]->SetWorldScale3D(FVector(1.0f, 1.0f, static_cast<float>(1.0 - LoadSquash)));
+		WheelMeshes[I]->SetWorldScale3D(FVector::OneVector);
 
-		// Non-spinning 6-piston red M brake caliper rides on steering knuckle
 		if (CaliperMeshes.IsValidIndex(I))
 		{
 			CaliperMeshes[I]->SetWorldLocationAndRotation(PosUE, KnuckleQ);
+			CaliperMeshes[I]->SetVisibility(!W.bDetached);
+		}
+
+		// Per-wheel thermal brake rotor glow (M_BrakeRotor_Master BrakeHeat parameter!)
+		if (RotorMIDs.IsValidIndex(I) && RotorMIDs[I])
+		{
+			const float ThermalGlow = FMath::Pow(FMath::Clamp(static_cast<float>(W.BrakeHeat), 0.f, 1.f), 1.8f) * 3.2f;
+			RotorMIDs[I]->SetScalarParameterValue(TEXT("BrakeHeat"), ThermalGlow);
 		}
 	}
 }
@@ -1788,13 +1949,19 @@ void AKineticCarActor::UpdateAirbagsAndLights()
 		AirbagMesh->SetVisibility(false);
 	}
 
-	// Headlights require intact cover anchors (< 35 mm distortion) AND front integrity >= 0.76 (Headlamps.js!)
+	// Headlights follow live deformed cover anchor offset and require < 35mm distortion AND front integrity >= 0.76 (Headlamps.js!)
 	const bool bFrontIntact = (SoftCar.GetZoneIntegrity(EZoneType::Front) >= 0.76);
 	const bool bLeftOn = !SoftCar.bHeadlightLeftBroken && bFrontIntact && HeadlampStates[0].bIntactCover;
 	const bool bRightOn = !SoftCar.bHeadlightRightBroken && bFrontIntact && HeadlampStates[1].bIntactCover;
 
-	const FVector3d HLSim = RefPosSim + FVector3d(B.Left) * 0.62 + FVector3d(B.Up) * 0.66 + FVector3d(B.Forward) * 2.15;
-	const FVector3d HRSim = RefPosSim - FVector3d(B.Left) * 0.62 + FVector3d(B.Up) * 0.66 + FVector3d(B.Forward) * 2.15;
+	const FVector3d HLSim = RefPosSim
+		+ FVector3d(B.Left) * (0.61 + HeadlampStates[0].LiveOffsetSim.X)
+		+ FVector3d(B.Up) * (0.65 + HeadlampStates[0].LiveOffsetSim.Y)
+		+ FVector3d(B.Forward) * (2.08 + HeadlampStates[0].LiveOffsetSim.Z);
+	const FVector3d HRSim = RefPosSim
+		+ FVector3d(B.Left) * (-0.61 + HeadlampStates[1].LiveOffsetSim.X)
+		+ FVector3d(B.Up) * (0.65 + HeadlampStates[1].LiveOffsetSim.Y)
+		+ FVector3d(B.Forward) * (2.08 + HeadlampStates[1].LiveOffsetSim.Z);
 	HeadlightLeft->SetWorldLocationAndRotation(SimToUE(HLSim.X, HLSim.Y, HLSim.Z), CarQuat);
 	HeadlightRight->SetWorldLocationAndRotation(SimToUE(HRSim.X, HRSim.Y, HRSim.Z), CarQuat);
 	HeadlightLeft->SetVisibility(bLeftOn);

@@ -82,14 +82,14 @@ namespace KineticMech
 	/** Exact 25-point profiled tire lathe (WheelDetail.js) with 8 mm (new) vs 1.6 mm (worn) groove depth. */
 	void BuildProfiledTire(FWheelVisualState& State, double Side, bool bWorn, UProceduralMeshComponent* WheelComp, UMaterialInterface* TireMat);
 
-	/** Contact-patch flattening + sidewall bulge as tire pressure drops (WheelDetail.js flattenTire). */
-	void UpdateFlattenedTire(FWheelVisualState& State, const KineticSim::FSoftWheel& W, UProceduralMeshComponent* WheelComp);
+	/** Contact-patch flattening + vertical load squash + sidewall bulge (WheelDetail.js flattenTire). */
+	void UpdateFlattenedTire(FWheelVisualState& State, const KineticSim::FSoftWheel& W, double LoadSquash, UProceduralMeshComponent* WheelComp);
 
 	/** Outer rim barrel denting at material angle dentAngle with analytic normal bend (WheelDetail.js dentRim). */
 	void UpdateDentedRim(FWheelVisualState& State, const KineticSim::FSoftWheel& W, UProceduralMeshComponent* WheelComp);
 
-	/** Build 6-piston red M brake caliper onto a dedicated non-spinning component. */
-	void BuildCaliperMesh(UProceduralMeshComponent* CaliperComp, double Side, UMaterialInterface* CaliperMat);
+	/** Build 6-piston red M brake caliper onto a dedicated non-spinning component (front vs rear exact WheelDetail.js pose). */
+	void BuildCaliperMesh(UProceduralMeshComponent* CaliperComp, double Side, bool bIsFront, UMaterialInterface* CaliperMat);
 
 	/** 3-point headlamp cover deformation anchor check (Headlamps.js fitLamp). */
 	struct FLampCoverAnchor
