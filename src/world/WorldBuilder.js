@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { createWetReflector } from './WetReflector.js?v=18';
+import { RoundedBoxGeometry } from '../../vendor/jsm/geometries/RoundedBoxGeometry.js';
+import { createWetReflector } from './WetReflector.js?v=22';
 
 // Photorealistic PBR Test Track & Scenario World Builder
 // Uses real CC0 Poly Haven PBR Asphalt (asphalt_02) and Concrete (concrete_floor_02) Diffuse/Normal/Roughness maps,
@@ -50,29 +51,241 @@ function createWaterRippleNormalMap() {
 
 function createHazardBarrierTexture() {
   const c = document.createElement('canvas');
-  c.width = 256;
+  c.width = 512;
   c.height = 256;
   const ctx = c.getContext('2d');
-  ctx.fillStyle = '#eab308';
-  ctx.fillRect(0, 0, 256, 256);
-  ctx.fillStyle = '#111827';
-  for (let i = -256; i < 512; i += 64) {
+
+  // Weathered poured concrete upper face + crisp Euro NCAP yellow/black lower hazard skirt
+  ctx.fillStyle = '#adb5c2';
+  ctx.fillRect(0, 0, 512, 256);
+
+  // Subtle concrete formwork panel joints & rain streaks
+  ctx.strokeStyle = 'rgba(55, 65, 81, 0.32)';
+  ctx.lineWidth = 2;
+  for (let x = 128; x < 512; x += 128) {
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 200); ctx.stroke();
+  }
+  for (let i = 0; i < 3200; i++) {
+    const v = 135 + Math.floor(Math.random() * 55);
+    ctx.fillStyle = `rgba(${v}, ${v + 3}, ${v + 7}, ${Math.random() * 0.18})`;
+    ctx.fillRect(Math.random() * 512, Math.random() * 204, 3, 3);
+  }
+  // Dark rubber tire-scuff marks near mid/lower impact zone
+  for (let i = 0; i < 18; i++) {
+    ctx.fillStyle = `rgba(24, 28, 36, ${0.08 + Math.random() * 0.16})`;
+    ctx.fillRect(Math.random() * 480, 118 + Math.random() * 75, 20 + Math.random() * 46, 3 + Math.random() * 6);
+  }
+
+  // Lower 22% hazard chevron skirt
+  ctx.fillStyle = '#d99b08';
+  ctx.fillRect(0, 198, 512, 58);
+  ctx.fillStyle = '#141923';
+  for (let i = -128; i < 640; i += 48) {
     ctx.beginPath();
-    ctx.moveTo(i, 0);
-    ctx.lineTo(i + 32, 0);
-    ctx.lineTo(i + 32 + 256, 256);
-    ctx.lineTo(i + 256, 256);
+    ctx.moveTo(i, 198);
+    ctx.lineTo(i + 24, 198);
+    ctx.lineTo(i + 24 + 44, 256);
+    ctx.lineTo(i + 44, 256);
     ctx.closePath();
     ctx.fill();
   }
-  // Subtle concrete weathering scuffing
-  for (let i = 0; i < 1800; i++) {
-    ctx.fillStyle = `rgba(30, 35, 45, ${Math.random() * 0.14})`;
-    ctx.fillRect(Math.random() * 256, Math.random() * 256, 3, 3);
-  }
+
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(2, 1);
+  tex.anisotropy = 8;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createOdbHoneycombTextures() {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  const nc = document.createElement('canvas');
+  nc.width = 512;
+  nc.height = 256;
+  const nctx = nc.getContext('2d');
+
+  // Brushed raw aluminum honeycomb matrix (#cbd5e1)
+  ctx.fillStyle = '#c4cedb';
+  ctx.fillRect(0, 0, 512, 256);
+  nctx.fillStyle = 'rgb(128,128,255)';
+  nctx.fillRect(0, 0, 512, 256);
+
+  // Fine hexagonal aluminum honeycomb cell mesh
+  const dx = 10;
+  const dy = 9;
+  ctx.strokeStyle = '#475569';
+  ctx.lineWidth = 1.4;
+  nctx.strokeStyle = 'rgb(92,92,220)';
+  nctx.lineWidth = 1.8;
+  for (let y = 16; y < 240; y += dy) {
+    const off = (Math.floor(y / dy) % 2) * (dx * 0.5);
+    for (let x = 16 + off; x < 496; x += dx) {
+      ctx.strokeRect(x - 3.5, y - 3.5, 7, 7);
+      nctx.strokeRect(x - 3.5, y - 3.5, 7, 7);
+    }
+  }
+
+  // Outer yellow/black Euro NCAP calibration frame + 4 black/yellow fiducial crash-test targets
+  ctx.strokeStyle = '#eab308';
+  ctx.lineWidth = 14;
+  ctx.strokeRect(7, 7, 498, 242);
+  ctx.strokeStyle = '#111827';
+  ctx.setLineDash([22, 22]);
+  ctx.strokeRect(7, 7, 498, 242);
+  ctx.setLineDash([]);
+
+  const drawFiducial = (fx, fy) => {
+    ctx.beginPath(); ctx.arc(fx, fy, 15, 0, Math.PI * 2);
+    ctx.fillStyle = '#facc15'; ctx.fill();
+    ctx.lineWidth = 2.5; ctx.strokeStyle = '#0f172a'; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(fx, fy); ctx.arc(fx, fy, 15, 0, Math.PI * 0.5); ctx.closePath();
+    ctx.fillStyle = '#0f172a'; ctx.fill();
+    ctx.beginPath(); ctx.moveTo(fx, fy); ctx.arc(fx, fy, 15, Math.PI, Math.PI * 1.5); ctx.closePath();
+    ctx.fill();
+  };
+  drawFiducial(44, 44);
+  drawFiducial(468, 44);
+  drawFiducial(44, 212);
+  drawFiducial(468, 212);
+
+  // Subtle stencil label on ODB face
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+  ctx.font = 'bold 20px "SF Mono", monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('EURO NCAP · ODB AL-HONEYCOMB 650 kPa', 256, 134);
+
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 8;
+  const normalMap = new THREE.CanvasTexture(nc);
+  normalMap.anisotropy = 8;
+  return { map, normalMap };
+}
+
+function createRollupDoorTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#262f3d';
+  ctx.fillRect(0, 0, 256, 256);
+  // Horizontal corrugated steel slats
+  for (let y = 0; y < 244; y += 12) {
+    ctx.fillStyle = '#323d4f';
+    ctx.fillRect(4, y + 1, 248, 5);
+    ctx.fillStyle = '#141a24';
+    ctx.fillRect(4, y + 9, 248, 3);
+  }
+  // Vision window strip at eye level
+  ctx.fillStyle = '#0c1624';
+  ctx.fillRect(18, 92, 220, 32);
+  for (let x = 24; x < 228; x += 52) {
+    const g = ctx.createLinearGradient(x, 94, x + 42, 122);
+    g.addColorStop(0, '#3b526b');
+    g.addColorStop(1, '#172536');
+    ctx.fillStyle = g;
+    ctx.fillRect(x, 96, 42, 24);
+  }
+  // Bottom yellow/black threshold seal
+  ctx.fillStyle = '#d99b08';
+  ctx.fillRect(0, 244, 256, 12);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+function createSpruceFoliageTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, 256, 256);
+
+  // Layered organic spruce/pine needle clusters with feathered alpha edges
+  let s = 4242;
+  const rnd = () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
+
+  for (let i = 0; i < 420; i++) {
+    const cx = 16 + rnd() * 224;
+    const cy = 12 + rnd() * 218;
+    // Feathered irregular skirt along bottom edge for real conifer branch droop!
+    const maxY = 196 + Math.sin(cx * 0.14) * 26 + Math.cos(cx * 0.37) * 18;
+    if (cy > maxY) continue;
+
+    const shade = 0.65 + rnd() * 0.55;
+    const r = Math.floor(26 * shade);
+    const g = Math.floor(54 * shade);
+    const b = Math.floor(30 * shade);
+    ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, 0.94)`;
+    ctx.lineWidth = 2.4;
+
+    // Radiating pine needle fan
+    const twigs = 7;
+    const baseAng = Math.PI * 0.5 + (rnd() - 0.5) * 1.1;
+    for (let t = 0; t < twigs; t++) {
+      const a = baseAng + (t / (twigs - 1) - 0.5) * 1.45;
+      const len = 10 + rnd() * 14;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + Math.cos(a) * len, cy + Math.sin(a) * len);
+      ctx.stroke();
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.repeat.set(3, 1);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+function createSteelPoleTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 512;
+  const ctx = c.getContext('2d');
+
+  // Brushed galvanized structural steel upper column
+  const grad = ctx.createLinearGradient(0, 0, 256, 0);
+  grad.addColorStop(0.0, '#9aa5b4');
+  grad.addColorStop(0.5, '#cbd5e1');
+  grad.addColorStop(1.0, '#9aa5b4');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 256, 512);
+
+  // Fine horizontal lathe brushing lines (NO boxy grey scuff rectangles!)
+  for (let y = 0; y < 390; y += 2) {
+    ctx.fillStyle = `rgba(51, 65, 85, ${0.03 + Math.random() * 0.05})`;
+    ctx.fillRect(0, y, 256, 1);
+  }
+
+  // Lower 24% Euro NCAP high-visibility yellow/black diagonal hazard sleeve
+  ctx.fillStyle = '#eab308';
+  ctx.fillRect(0, 390, 256, 122);
+  ctx.fillStyle = '#111827';
+  for (let i = -128; i < 384; i += 36) {
+    ctx.beginPath();
+    ctx.moveTo(i, 390);
+    ctx.lineTo(i + 18, 390);
+    ctx.lineTo(i + 18 + 72, 512);
+    ctx.lineTo(i + 72, 512);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(0, 386, 256, 5);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.anisotropy = 8;
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
@@ -108,6 +321,8 @@ export class WorldBuilder {
     this.concretePbr = loadPbrSet('./assets/pbr/concrete', 4, 2);
     this.waterNormalTex = createWaterRippleNormalMap();
     this.hazardTex = createHazardBarrierTexture();
+    this.odbTex = createOdbHoneycombTextures();
+    this.steelPoleTex = createSteelPoleTexture();
 
     this.surfaceZones = [];
     this.boxes = [];
@@ -188,14 +403,47 @@ export class WorldBuilder {
     orangeStripe.position.set(15.65, 8.4, 0);
     garage.add(orangeStripe);
 
-    const windowBand = new THREE.Mesh(new THREE.BoxGeometry(0.3, 3.0, 46), glassMat);
-    windowBand.position.set(11.1, 5.4, 0);
+    const windowBand = new THREE.Mesh(new THREE.BoxGeometry(0.28, 3.0, 46), glassMat);
+    windowBand.position.set(11.12, 5.4, 0);
     garage.add(windowBand);
 
-    // 4 Roll-up Crash-Lab Garage Bays
+    // Warm subtly lit Crash-Lab Telemetry Interior visible behind the glass curtain wall
+    const interiorGlowMat = new THREE.MeshStandardMaterial({
+      color: 0x2c241b,
+      emissive: 0xffcf96,
+      emissiveIntensity: 0.28,
+      roughness: 0.9,
+    });
+    const interiorBackdrop = new THREE.Mesh(new THREE.PlaneGeometry(45.2, 2.8), interiorGlowMat);
+    interiorBackdrop.rotation.y = Math.PI / 2;
+    interiorBackdrop.position.set(10.65, 5.4, 0);
+    garage.add(interiorBackdrop);
+
+    // Vertical aluminum window mullions & structural steel H-beam columns
+    const mullionGeom = new THREE.BoxGeometry(0.36, 3.1, 0.12);
+    for (let mz = -22; mz <= 22; mz += 2.75) {
+      const mul = new THREE.Mesh(mullionGeom, darkTrimMat);
+      mul.position.set(11.15, 5.4, mz);
+      garage.add(mul);
+    }
+    const colGeom = new THREE.BoxGeometry(0.55, 8.3, 0.55);
+    for (let cz = -24; cz <= 24; cz += 12) {
+      const col = new THREE.Mesh(colGeom, darkTrimMat);
+      col.position.set(11.18, 4.15, cz);
+      col.castShadow = true;
+      garage.add(col);
+    }
+
+    // 4 Sectional Ribbed Steel Roll-Up Crash-Lab Garage Bays (never flat #000000 boxes!)
+    const bayDoorMat = new THREE.MeshStandardMaterial({
+      map: createRollupDoorTexture(),
+      metalness: 0.48,
+      roughness: 0.44,
+    });
     for (let b = -18; b <= 18; b += 12) {
-      const bayDoor = new THREE.Mesh(new THREE.BoxGeometry(0.25, 3.6, 6.4), darkTrimMat);
+      const bayDoor = new THREE.Mesh(new THREE.BoxGeometry(0.26, 3.6, 6.4), bayDoorMat);
       bayDoor.position.set(11.08, 1.8, b);
+      bayDoor.receiveShadow = true;
       garage.add(bayDoor);
     }
     envGroup.add(garage);
@@ -245,24 +493,53 @@ export class WorldBuilder {
       envGroup.add(g);
     }
 
-    // 4. Instanced Multi-Tiered Layered European Evergreen Treeline Framing the Distant Horizon (only 4 draw calls!)
-    const treeCount = 180;
-    const trunkGeom = new THREE.CylinderGeometry(0.28, 0.44, 4.2, 6);
-    trunkGeom.translate(0, 2.1, 0);
-    const tier1Geom = new THREE.ConeGeometry(4.1, 7.2, 8);
-    tier1Geom.translate(0, 6.2, 0);
-    const tier2Geom = new THREE.ConeGeometry(3.2, 6.4, 8);
-    tier2Geom.translate(0, 9.6, 0);
-    const tier3Geom = new THREE.ConeGeometry(2.1, 5.4, 7);
-    tier3Geom.translate(0, 12.6, 0);
+    // 4. Instanced Multi-Tiered Organic European Conifer Treeline (Alpha-Tested Spruce Needle Foliage!)
+    const treeCount = 185;
+    const trunkGeom = new THREE.CylinderGeometry(0.24, 0.42, 4.6, 6);
+    trunkGeom.translate(0, 2.3, 0);
 
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x38281c, roughness: 0.96 });
-    const crownMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.94, metalness: 0.01 });
+    const makeOrganicSpruceTier = (radius, height, yOffset) => {
+      const g = new THREE.ConeGeometry(radius, height, 11, 2, true);
+      const pos = g.attributes.position;
+      for (let vi = 0; vi < pos.count; vi++) {
+        const vx = pos.getX(vi);
+        const vy = pos.getY(vi);
+        const vz = pos.getZ(vi);
+        const r = Math.hypot(vx, vz);
+        if (r > 0.15) {
+          const ang = Math.atan2(vz, vx);
+          const wave = 1.0 + 0.16 * Math.sin(ang * 5.0 + vy) + 0.09 * Math.cos(ang * 8.0);
+          pos.setX(vi, vx * wave);
+          pos.setZ(vi, vz * wave);
+          pos.setY(vi, vy - 0.25 * Math.sin(ang * 5.0) * (r / radius));
+        }
+      }
+      g.computeVertexNormals();
+      g.translate(0, yOffset, 0);
+      return g;
+    };
+
+    const tier1Geom = makeOrganicSpruceTier(4.3, 6.8, 5.8);
+    const tier2Geom = makeOrganicSpruceTier(3.4, 6.0, 9.0);
+    const tier3Geom = makeOrganicSpruceTier(2.3, 5.2, 11.9);
+    const tier4Geom = makeOrganicSpruceTier(1.3, 4.0, 14.3);
+
+    const spruceTex = createSpruceFoliageTexture();
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x2e2118, roughness: 0.96 });
+    const crownMat = new THREE.MeshStandardMaterial({
+      map: spruceTex,
+      alphaTest: 0.36,
+      side: THREE.DoubleSide,
+      color: 0xffffff,
+      roughness: 0.94,
+      metalness: 0.0,
+    });
 
     const trunks = new THREE.InstancedMesh(trunkGeom, trunkMat, treeCount);
     const tier1 = new THREE.InstancedMesh(tier1Geom, crownMat, treeCount);
     const tier2 = new THREE.InstancedMesh(tier2Geom, crownMat, treeCount);
     const tier3 = new THREE.InstancedMesh(tier3Geom, crownMat, treeCount);
+    const tier4 = new THREE.InstancedMesh(tier4Geom, crownMat, treeCount);
     const dummy = new THREE.Object3D();
     const col = new THREE.Color();
     let seed = 1337;
@@ -273,33 +550,39 @@ export class WorldBuilder {
       const dist = 152 + rand() * 68;
       const x = Math.cos(angle) * dist;
       const z = Math.sin(angle) * dist + 25;
-      const sc = 0.85 + rand() * 0.90;
+      const sc = 0.85 + rand() * 0.92;
       dummy.position.set(x, -0.05, z);
-      dummy.rotation.set(0, rand() * Math.PI * 2, 0);
+      dummy.rotation.set((rand() - 0.5) * 0.04, rand() * Math.PI * 2, (rand() - 0.5) * 0.04);
       dummy.scale.set(sc, sc * (0.85 + rand() * 0.35), sc);
       dummy.updateMatrix();
       trunks.setMatrixAt(i, dummy.matrix);
       tier1.setMatrixAt(i, dummy.matrix);
-      dummy.rotation.y += 0.45;
-      dummy.updateMatrix();
-      tier2.setMatrixAt(i, dummy.matrix);
       dummy.rotation.y += 0.55;
       dummy.updateMatrix();
+      tier2.setMatrixAt(i, dummy.matrix);
+      dummy.rotation.y += 0.65;
+      dummy.updateMatrix();
       tier3.setMatrixAt(i, dummy.matrix);
+      dummy.rotation.y += 0.55;
+      dummy.updateMatrix();
+      tier4.setMatrixAt(i, dummy.matrix);
 
-      const gBase = 0.18 + rand() * 0.08;
-      col.setRGB(gBase * 0.56, gBase * 0.92, gBase * 0.58);
+      // Rich natural dark European pine/spruce variation (never neon mint!)
+      const gBase = 0.42 + rand() * 0.24;
+      col.setRGB(gBase * 0.52, gBase * 0.76, gBase * 0.50);
       tier1.setColorAt(i, col);
-      col.setRGB(gBase * 0.64, gBase * 1.05, gBase * 0.65);
+      col.setRGB(gBase * 0.58, gBase * 0.86, gBase * 0.55);
       tier2.setColorAt(i, col);
-      col.setRGB(gBase * 0.72, gBase * 1.16, gBase * 0.70);
+      col.setRGB(gBase * 0.64, gBase * 0.95, gBase * 0.60);
       tier3.setColorAt(i, col);
+      col.setRGB(gBase * 0.70, gBase * 1.02, gBase * 0.64);
+      tier4.setColorAt(i, col);
     }
-    for (const m of [trunks, tier1, tier2, tier3]) {
+    for (const m of [trunks, tier1, tier2, tier3, tier4]) {
       m.instanceMatrix.needsUpdate = true;
       if (m.instanceColor) m.instanceColor.needsUpdate = true;
     }
-    envGroup.add(trunks, tier1, tier2, tier3);
+    envGroup.add(trunks, tier1, tier2, tier3, tier4);
 
     // 5. Distant Rolling Countryside Hills Ring (subtle natural horizon silhouette)
     const hillMat = new THREE.MeshStandardMaterial({ color: 0x2a3b2c, roughness: 0.98, metalness: 0.0 });
@@ -346,15 +629,17 @@ export class WorldBuilder {
     const w = xMax - xMin;
     const l = zMax - zMin;
 
-    // Real-time rippled planar HDR reflection for deep standing water pools!
+    // Real-time rippled planar HDR reflection modulated by underlying PBR asphalt aggregate!
     if (type === 'water') {
       const refl = createWetReflector(w, l, {
-        textureWidth: 512,
-        textureHeight: 512,
-        color: 0x0b2238,
-        wetness: 0.92,
-        rippleStrength: 0.018,
-        edgeFade: 0.08,
+        textureWidth: 640,
+        textureHeight: 640,
+        color: 0x091624,
+        wetness: 0.90,
+        rippleStrength: 0.012,
+        edgeFade: 0.11,
+        asphaltNormal: this.asphaltPbr.normalMap,
+        asphaltRough: this.asphaltPbr.roughnessMap,
       });
       refl.position.set((xMin + xMax) * 0.5, 0.017, (zMin + zMax) * 0.5);
       this.worldGroup.add(refl);
@@ -479,14 +764,20 @@ export class WorldBuilder {
       restitution: 0.08,
     });
 
-    const geom = new THREE.BoxGeometry(sx, sy, sz);
+    const group = new THREE.Group();
+    group.position.set(cx, 0, cz);
+
+    // 1. Beveled Reinforced Concrete Reaction Block (catches real specular chamfer highlights!)
+    const bevelRadius = Math.min(0.065, sx * 0.08, sy * 0.08, sz * 0.08);
+    const geom = new RoundedBoxGeometry(sx, sy, sz, 2, bevelRadius);
     const mat = isHazard
       ? new THREE.MeshStandardMaterial({
           map: this.hazardTex,
           normalMap: this.concretePbr.normalMap,
-          normalScale: new THREE.Vector2(0.55, 0.55),
-          roughness: 0.72,
-          metalness: 0.06,
+          normalScale: new THREE.Vector2(0.65, 0.65),
+          roughnessMap: this.concretePbr.roughnessMap,
+          roughness: 0.80,
+          metalness: 0.05,
         })
       : new THREE.MeshStandardMaterial({
           map: this.concretePbr.map,
@@ -498,20 +789,62 @@ export class WorldBuilder {
           color: 0xdbe2ec,
         });
     const mesh = new THREE.Mesh(geom, mat);
-    mesh.position.set(cx, sy * 0.5, cz);
+    mesh.position.y = sy * 0.5;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
-    this.worldGroup.add(mesh);
-    return mesh;
+    group.add(mesh);
+
+    // 2. Ground Contact Ambient-Occlusion Strip anchoring barrier cleanly to the asphalt
+    const aoGeom = new THREE.PlaneGeometry(sx + 0.55, sz + 0.55);
+    aoGeom.rotateX(-Math.PI / 2);
+    const aoMat = new THREE.MeshBasicMaterial({
+      color: 0x05080f,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+    });
+    const aoStrip = new THREE.Mesh(aoGeom, aoMat);
+    aoStrip.position.y = 0.018;
+    group.add(aoStrip);
+
+    // 3. Euro NCAP Deformable Aluminum Honeycomb ODB Face Element on frontal/offset test walls
+    if (isHazard && kind === 'wall' && sz <= 4.0) {
+      const odbWidth = Math.min(sx * 0.88, 3.6);
+      const odbHeight = Math.min(sy * 0.62, 1.05);
+      const odbDepth = 0.24;
+      const odbGeom = new RoundedBoxGeometry(odbWidth, odbHeight, odbDepth, 2, 0.025);
+      const odbMat = new THREE.MeshStandardMaterial({
+        map: this.odbTex.map,
+        normalMap: this.odbTex.normalMap,
+        normalScale: new THREE.Vector2(0.75, 0.75),
+        metalness: 0.72,
+        roughness: 0.34,
+      });
+      const odbBlock = new THREE.Mesh(odbGeom, odbMat);
+      odbBlock.position.set(0, odbHeight * 0.5 + 0.14, -sz * 0.5 - odbDepth * 0.35);
+      odbBlock.castShadow = true;
+      odbBlock.receiveShadow = true;
+      group.add(odbBlock);
+
+      // Steel backing mounting plate between concrete block and honeycomb ODB element
+      const plateGeom = new THREE.BoxGeometry(odbWidth + 0.16, odbHeight + 0.16, 0.06);
+      const plateMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.75, roughness: 0.32 });
+      const plate = new THREE.Mesh(plateGeom, plateMat);
+      plate.position.set(0, odbHeight * 0.5 + 0.14, -sz * 0.5 - 0.02);
+      group.add(plate);
+    }
+
+    this.worldGroup.add(group);
+    return group;
   }
 
   addSteelPole(x, z, radius = 0.24, height = 3.2) {
     this.cylinders.push({ x, z, radius, yMax: height, kind: 'pole' });
-    const geom = new THREE.CylinderGeometry(radius, radius, height, 20);
+    const geom = new THREE.CylinderGeometry(radius, radius, height, 28);
     const mat = new THREE.MeshStandardMaterial({
-      map: this.hazardTex,
-      metalness: 0.65,
-      roughness: 0.28,
+      map: this.steelPoleTex,
+      metalness: 0.78,
+      roughness: 0.24,
     });
     const mesh = new THREE.Mesh(geom, mat);
     mesh.position.set(x, height * 0.5, z);

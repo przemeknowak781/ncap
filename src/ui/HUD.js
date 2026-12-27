@@ -19,6 +19,7 @@ export class HUD {
       btnCamera: document.getElementById('btn-camera'),
       btnXray: document.getElementById('btn-xray'),
       btnSlowmo: document.getElementById('btn-slowmo'),
+      btnQuality: document.getElementById('btn-quality'),
       btnMute: document.getElementById('btn-mute'),
       btnReset: document.getElementById('btn-reset'),
 
@@ -83,6 +84,9 @@ export class HUD {
     this.el.btnCamera.addEventListener('click', () => this.cb.onCycleCamera());
     this.el.btnXray.addEventListener('click', () => this.cb.onCycleXray());
     this.el.btnSlowmo.addEventListener('click', () => this.cb.onCycleSlowmo());
+    if (this.el.btnQuality) {
+      this.el.btnQuality.addEventListener('click', () => this.cb.onToggleQuality && this.cb.onToggleQuality());
+    }
     this.el.btnMute.addEventListener('click', () => this.cb.onToggleMute());
     this.el.btnReset.addEventListener('click', () => this.cb.onReset());
 
@@ -122,19 +126,25 @@ export class HUD {
   }
 
   updateCameraLabel(name) {
-    this.el.btnCamera.textContent = `Kamera: ${name} (C)`;
+    this.el.btnCamera.textContent = `${name} (C)`;
   }
 
   updateXrayLabel(mode) {
-    const names = ['Siatka Soft-Body (V)', 'Widok: X-Ray (V)', 'Widok: Szkielet (V)'];
+    const names = ['Soft-Body (V)', 'X-Ray (V)', 'Szkielet (V)'];
     this.el.btnXray.textContent = names[mode];
     this.el.btnXray.classList.toggle('active', mode !== 0);
   }
 
   updateSlowmoLabel(scale) {
     const pct = Math.round(scale * 100);
-    this.el.btnSlowmo.textContent = `Tempo: ${pct}% (T)`;
+    this.el.btnSlowmo.textContent = `${pct}% (T)`;
     this.el.btnSlowmo.classList.toggle('active', scale < 0.99);
+  }
+
+  updateQualityLabel(isUltra) {
+    if (!this.el.btnQuality) return;
+    this.el.btnQuality.textContent = isUltra ? 'Ultra (O)' : 'High (O)';
+    this.el.btnQuality.classList.toggle('ultra-on', isUltra);
   }
 
   updateMuteLabel(muted) {
@@ -241,7 +251,11 @@ export class HUD {
         tags.push(`<span class="part-tag bent">${p.label}: ZGIĘTE</span>`);
       }
     }
-    if (car.windshieldShattered) tags.push(`<span class="part-tag detached">Szyba: ROZBITA</span>`);
+    if (car.airbagsDeployed) tags.push(`<span class="part-tag bent">SRS Airbag: WYSTRZELONE</span>`);
+    if (car.windshieldShattered) tags.push(`<span class="part-tag detached">Szyba czołowa: PĘKNIĘTA</span>`);
+    if (car.sideGlassLeftShattered || car.sideGlassRightShattered) {
+      tags.push(`<span class="part-tag detached">Szyby boczne: ROZBITE</span>`);
+    }
     if (car.radiatorDamaged) tags.push(`<span class="part-tag bent">Chłodnica: WYCIEK</span>`);
     if (!car.engineAlive) tags.push(`<span class="part-tag detached">Silnik: UNIERUCHOMIONY</span>`);
 
@@ -415,7 +429,11 @@ export class HUD {
       if (p.detached) partBadges.push(`<span class="part-tag detached">${p.label} — ODPADŁO</span>`);
       else if (p.damage > 0.18) partBadges.push(`<span class="part-tag bent">${p.label} — WYGIĘTE</span>`);
     }
-    if (car.windshieldShattered) partBadges.push(`<span class="part-tag detached">Szyba czołowa — ROZBITA</span>`);
+    if (car.airbagsDeployed) partBadges.push(`<span class="part-tag bent">Poduszki SRS — WYSTRZELONE</span>`);
+    if (car.windshieldShattered) partBadges.push(`<span class="part-tag detached">Szyba czołowa — PĘKNIĘTA</span>`);
+    if (car.sideGlassLeftShattered || car.sideGlassRightShattered) {
+      partBadges.push(`<span class="part-tag detached">Szyby boczne — ROZSYPANE</span>`);
+    }
     if (!car.engineAlive) partBadges.push(`<span class="part-tag detached">Silnik — ZNISZCZONY</span>`);
     this.el.reportParts.innerHTML = partBadges.join('');
 

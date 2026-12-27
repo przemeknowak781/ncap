@@ -1,59 +1,125 @@
 import * as THREE from 'three';
 import { EffectComposer } from '../vendor/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from '../vendor/jsm/postprocessing/RenderPass.js';
+import { GTAOPass } from '../vendor/jsm/postprocessing/GTAOPass.js';
 import { ShaderPass } from '../vendor/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from '../vendor/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from '../vendor/jsm/postprocessing/OutputPass.js';
 
-import { SoftBodyCar } from './physics/SoftBodyCar.js?v=18';
-import { CarVisuals } from './vehicle/CarVisuals.js?v=20';
-import { WorldBuilder } from './world/WorldBuilder.js?v=19';
-import { SCENARIOS } from './world/Scenarios.js';
-import { SoundEngine } from './audio/SoundEngine.js';
-import { HUD } from './ui/HUD.js?v=5';
-import { ShowcaseMode } from './showcase/ShowcaseMode.js?v=20';
+import { SoftBodyCar } from './physics/SoftBodyCar.js?v=22';
+import { CarVisuals } from './vehicle/CarVisuals.js?v=22';
+import { WorldBuilder } from './world/WorldBuilder.js?v=22';
+import { SCENARIOS } from './world/Scenarios.js?v=22';
+import { SoundEngine } from './audio/SoundEngine.js?v=22';
+import { HUD } from './ui/HUD.js?v=22';
+import { ShowcaseMode } from './showcase/ShowcaseMode.js?v=22';
 
-// --- 1. SCENE, HDR RENDERER, REAL CC0 HDRI & UNREAL BLOOM PIPELINE ---
+// --- 1. SCENE, AgX HDR RENDERER, GTAO AMBIENT OCCLUSION & SELECTIVE BLOOM PIPELINE ---
 const container = document.getElementById('canvas-container');
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x9ab8d6);
-scene.fog = new THREE.FogExp2(0xb6cde3, 0.0017);
+scene.fog = new THREE.FogExp2(0xb6cde3, 0.0014);
 
-const camera = new THREE.PerspectiveCamera(54, window.innerWidth / window.innerHeight, 0.15, 750);
+const camera = new THREE.PerspectiveCamera(54, window.innerWidth / window.innerHeight, 0.18, 650);
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+const initialDpr = Math.min(window.devicePixelRatio || 1, 1.5);
+renderer.setPixelRatio(initialDpr);
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.96;
+// AgX Tone Mapping: smooth filmic highlight roll-off without orange->yellow hue skew or blown-out whites!
+renderer.toneMapping = THREE.AgXToneMapping;
+renderer.toneMappingExposure = 1.04;
 container.appendChild(renderer.domElement);
 
-// True HalfFloat HDR Post-Processing Composer (RenderPass -> Selective UnrealBloomPass -> ACES OutputPass)
-const renderTarget = new THREE.WebGLRenderTarget(window.innerWidth, window.innerHeight, {
-  type: THREE.HalfFloatType,
-  samples: 4,
-});
+// True HalfFloat HDR Post-Processing Composer:
+// RenderPass -> GTAOPass (Ground-Truth AO) -> Selective UnrealBloomPass -> FilmicGradeShader (Motion Blur + AgX Punch) -> OutputPass
+const renderTarget = new THREE.WebGLRenderTarget(
+  Math.floor(window.innerWidth * initialDpr),
+  Math.floor(window.innerHeight * initialDpr),
+  {
+    type: THREE.HalfFloatType,
+    samples: 4,
+  }
+);
 const composer = new EffectComposer(renderer, renderTarget);
+composer.setPixelRatio(initialDpr);
+
 const renderPass = new RenderPass(scene, camera);
 composer.addPass(renderPass);
 
-// Selective HDR Bloom: high threshold (2.15) keeps sunset fenders, lane lines & brushed metal crisp while HDR sparks & crimson LEDs glow!
+// Real-Time Ground-Truth Ambient Occlusion (GTAO) in wheel arches, S65 V8 crevices, cabin & crumpled metal folds!
+const gtaoPass = new GTAOPass(scene, camera, window.innerWidth, window.innerHeight);
+gtaoPass.output = GTAOPass.OUTPUT.Default;
+gtaoPass.blendIntensity = 0.76;
+gtaoPass.updateGtaoMaterial({
+  radius: 0.38,
+  distanceExponent: 1.4,
+  thickness: 0.85,
+  scale: 1.0,
+  samples: 16,
+  distanceFallOff: 1.0,
+  screenSpaceRadius: false,
+});
+gtaoPass.updatePdMaterial({
+  lumaPhi: 10,
+  depthPhi: 2,
+  normalPhi: 3,
+  radius: 6,
+  rings: 2,
+  samples: 16,
+});
+
+// Exclude transparent billboards (steam/sparks), planar water reflectors, decals, alpha-tested distant trees,
+// and equirectangular sky background from GTAO's opaque MeshNormalMaterial G-buffer pass!
+let _savedGtaoBg = null;
+gtaoPass.overrideVisibility = function () {
+  const cache = this._visibilityCache;
+  _savedGtaoBg = this.scene.background;
+  this.scene.background = null;
+  this.scene.traverse((obj) => {
+    cache.set(obj, obj.visible);
+    if (!obj.visible) return;
+    if (obj.isPoints || obj.isLine || obj.isReflector) {
+      obj.visible = false;
+      return;
+    }
+    if (obj.isMesh && obj.material) {
+      const m = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+      if (m && (m.transparent || m.alphaTest > 0 || m.depthWrite === false)) {
+        obj.visible = false;
+      }
+    }
+  });
+};
+gtaoPass.restoreVisibility = function () {
+  const cache = this._visibilityCache;
+  this.scene.background = _savedGtaoBg;
+  _savedGtaoBg = null;
+  this.scene.traverse((obj) => {
+    if (cache.has(obj)) obj.visible = cache.get(obj);
+  });
+  cache.clear();
+};
+composer.addPass(gtaoPass);
+
+// Selective HDR Bloom: high threshold (2.15) keeps bodywork, barriers & lane markings razor-crisp while HDR sparks & LEDs glow!
 const bloomPass = new UnrealBloomPass(
   new THREE.Vector2(window.innerWidth, window.innerHeight),
-  0.28, // strength
-  0.36, // radius
-  2.15  // HDR threshold
+  0.26,
+  0.34,
+  2.15
 );
 composer.addPass(bloomPass);
 
-// Cinematic Filmic Post-Processing Pass (Optical Vignette + Impact Chromatic Aberration + Micro Contrast/Grain)
+// Cinematic Filmic Grade + Peripheral High-Speed Velocity Motion Blur + AgX Automotive Vibrance Compensation
 const FilmicGradeShader = {
   uniforms: {
     tDiffuse: { value: null },
     uTime: { value: 0 },
     uImpactChroma: { value: 0 },
-    uVignette: { value: 0.24 },
+    uSpeedBlur: { value: 0 },
+    uVignette: { value: 0.22 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -66,6 +132,7 @@ const FilmicGradeShader = {
     uniform sampler2D tDiffuse;
     uniform float uTime;
     uniform float uImpactChroma;
+    uniform float uSpeedBlur;
     uniform float uVignette;
     varying vec2 vUv;
 
@@ -73,25 +140,44 @@ const FilmicGradeShader = {
       return fract(sin(dot(co.xy, vec2(12.9898, 78.233))) * 43758.5453);
     }
 
+    vec3 sampleChroma(vec2 uv, vec2 dir, float ca) {
+      vec3 c;
+      c.r = texture2D(tDiffuse, clamp(uv + dir * ca, 0.001, 0.999)).r;
+      c.g = texture2D(tDiffuse, clamp(uv, 0.001, 0.999)).g;
+      c.b = texture2D(tDiffuse, clamp(uv - dir * ca, 0.001, 0.999)).b;
+      return c;
+    }
+
     void main() {
       vec2 dir = vUv - 0.5;
       float dist = length(dir);
+      float ca = (0.00035 + uImpactChroma * 0.0052) * dist;
 
-      // Subtle radial chromatic aberration that flares smoothly on high-G crash impacts
-      float ca = (0.0005 + uImpactChroma * 0.0055) * dist;
+      // Peripheral optical speed motion-blur: keeps the car sharp at center while asphalt & barriers streak at high speed!
+      float periphMask = smoothstep(0.18, 0.72, dist) * uSpeedBlur;
       vec3 col;
-      col.r = texture2D(tDiffuse, vUv + dir * ca).r;
-      col.g = texture2D(tDiffuse, vUv).g;
-      col.b = texture2D(tDiffuse, vUv - dir * ca).b;
+      if (periphMask > 0.0004) {
+        vec2 stepVec = dir * (periphMask * 0.032);
+        col = sampleChroma(vUv, dir, ca) * 0.36
+            + texture2D(tDiffuse, clamp(vUv - stepVec * 0.5, 0.001, 0.999)).rgb * 0.24
+            + texture2D(tDiffuse, clamp(vUv - stepVec * 1.0, 0.001, 0.999)).rgb * 0.18
+            + texture2D(tDiffuse, clamp(vUv + stepVec * 0.5, 0.001, 0.999)).rgb * 0.14
+            + texture2D(tDiffuse, clamp(vUv - stepVec * 1.5, 0.001, 0.999)).rgb * 0.08;
+      } else {
+        col = sampleChroma(vUv, dir, ca);
+      }
 
-      // Subtle automotive cinematic vibrance & optical lens vignette
+      // AgX Punchy Automotive Grade: restores rich deep BMW Fire Orange chroma & crisp shadow micro-contrast in linear space
       float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
-      col = mix(vec3(luma), col, 1.07);
-      float vig = smoothstep(0.95, 0.30, dist * (1.0 + uVignette));
+      col = mix(vec3(luma), col, 1.15);
+      col = pow(max(col, vec3(0.0)), vec3(1.035)) * 1.03;
+
+      // Optical lens vignette
+      float vig = smoothstep(0.96, 0.28, dist * (1.0 + uVignette));
       col *= mix(1.0 - uVignette, 1.0, vig);
 
-      // Anti-banding fine film grain
-      float grain = (randGrain(vUv * 800.0 + fract(uTime)) - 0.5) * 0.011;
+      // Fine anti-banding film grain
+      float grain = (randGrain(vUv * 820.0 + fract(uTime)) - 0.5) * 0.009;
       col += grain;
 
       gl_FragColor = vec4(max(col, 0.0), 1.0);
@@ -101,25 +187,27 @@ const FilmicGradeShader = {
 const filmicPass = new ShaderPass(FilmicGradeShader);
 composer.addPass(filmicPass);
 composer.addPass(new OutputPass());
+composer.setSize(window.innerWidth, window.innerHeight);
 
-// Daylight Hemisphere + Crisp Sunlight aligned with HDRI sun for sharp car & wheel shadows
-const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x334155, 0.65);
+// Daylight Hemisphere + High-Density Car-Tracking Directional Sunlight Shadow Box (48m x 48m @ 2048px -> 2.3 cm/texel!)
+const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x334155, 0.68);
 scene.add(hemiLight);
 
-const sunLight = new THREE.DirectionalLight(0xfff5e4, 2.75);
+const sunLight = new THREE.DirectionalLight(0xfff5e4, 2.95);
 sunLight.position.set(32, 46, 22);
 sunLight.castShadow = true;
 sunLight.shadow.mapSize.width = 2048;
 sunLight.shadow.mapSize.height = 2048;
-sunLight.shadow.camera.near = 2;
-sunLight.shadow.camera.far = 160;
-const dShadow = 34;
+sunLight.shadow.camera.near = 4;
+sunLight.shadow.camera.far = 145;
+const dShadow = 24;
 sunLight.shadow.camera.left = -dShadow;
 sunLight.shadow.camera.right = dShadow;
 sunLight.shadow.camera.top = dShadow;
 sunLight.shadow.camera.bottom = -dShadow;
-sunLight.shadow.bias = -0.0008;
-sunLight.shadow.normalBias = 0.045;
+sunLight.shadow.radius = 2.2;
+sunLight.shadow.bias = -0.0005;
+sunLight.shadow.normalBias = 0.032;
 scene.add(sunLight);
 scene.add(sunLight.target);
 
@@ -133,7 +221,7 @@ const showcase = new ShowcaseMode({
 });
 window.__kineticShowcase = showcase;
 
-// Capture exact 3D scene draw calls & triangles right after RenderPass (before post-processing OutputPass resets renderer.info)
+// Capture exact 3D scene draw calls & triangles right after RenderPass (before GTAO / OutputPass)
 const _origRenderPass = renderPass.render.bind(renderPass);
 renderPass.render = function (r, writeBuffer, readBuffer, deltaTime, maskActive) {
   _origRenderPass(r, writeBuffer, readBuffer, deltaTime, maskActive);
@@ -141,6 +229,7 @@ renderPass.render = function (r, writeBuffer, readBuffer, deltaTime, maskActive)
   showcase.lastSceneTris = r.info.render.triangles;
 };
 
+let ultraQualityEnabled = true;
 let currentScenarioId = 'crash-compare';
 let offsetBarrierMode = false;
 let timeScale = 1.0;
@@ -148,14 +237,13 @@ const timeScales = [1.0, 0.25, 0.1];
 let timeScaleIdx = 0;
 
 let cameraMode = 0;
-const cameraNames = ['Pościg', 'Maska', 'Boczny Crash', 'Orbit (Mysz)'];
+const cameraNames = ['Pościg', 'Maska', 'Boczny', 'Orbit'];
 let orbitYaw = 0.7;
 let orbitPitch = 0.28;
 let orbitDist = 7.4;
 let isDragging = false;
 let lastMouse = { x: 0, y: 0 };
 
-// Impact camera shake & dynamic speed FOV state
 let cameraShake = 0;
 let currentFov = 54;
 
@@ -171,6 +259,19 @@ const keys = {
   handbrake: false,
 };
 
+function toggleQualityMode() {
+  ultraQualityEnabled = !ultraQualityEnabled;
+  gtaoPass.enabled = ultraQualityEnabled;
+  visuals.motionBlurEnabled = ultraQualityEnabled;
+  const targetDpr = ultraQualityEnabled ? Math.min(window.devicePixelRatio || 1, 1.5) : 1.0;
+  renderer.setPixelRatio(targetDpr);
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  composer.setPixelRatio(targetDpr);
+  composer.setSize(window.innerWidth, window.innerHeight);
+  bloomPass.setSize(window.innerWidth, window.innerHeight);
+  hud.updateQualityLabel(ultraQualityEnabled);
+}
+
 // --- 3. HUD & SCENARIO ORCHESTRATION ---
 const hud = new HUD({
   onSelectScenario: (id) => loadScenario(id),
@@ -181,6 +282,7 @@ const hud = new HUD({
     hud.updateXrayLabel(m);
   },
   onCycleSlowmo: () => cycleSlowmo(),
+  onToggleQuality: () => toggleQualityMode(),
   onToggleMute: () => {
     sound.init();
     const muted = sound.toggleMute();
@@ -293,6 +395,7 @@ window.addEventListener('keydown', (e) => {
       break;
     }
     case 'KeyT': cycleSlowmo(); break;
+    case 'KeyO': toggleQualityMode(); break;
     case 'KeyM': {
       const muted = sound.toggleMute();
       hud.updateMuteLabel(muted);
@@ -375,7 +478,6 @@ function updateCamera(dt) {
   const desiredPos = new THREE.Vector3();
   const desiredLook = new THREE.Vector3();
 
-  // Dynamic speed-sense FOV (54° parked -> 65° at 140 km/h)
   const targetFov = cameraMode === 3 ? 52 : (54 + Math.min(11, (car.speedKmh / 140) * 11));
   currentFov += (targetFov - currentFov) * Math.min(1, dt * 6);
   if (Math.abs(camera.fov - currentFov) > 0.05) {
@@ -422,7 +524,6 @@ function updateCamera(dt) {
     camera.lookAt(camSmoothLook);
   }
 
-  // Damped high-frequency camera impact shake!
   if (cameraShake > 0.002) {
     const s = cameraShake;
     camera.position.x += (Math.random() - 0.5) * s * 0.55;
@@ -513,7 +614,6 @@ function animate(now) {
   const simDt = rawDt * timeScale;
 
   if (showcase.active) {
-    // Locked 30.00 FPS fixed timestep during video recording -> silky-smooth zero-stutter broadcast MP4!
     const stepRawDt = showcase.recording ? (1 / 30) : rawDt;
     world.updateCones(stepRawDt);
     showcase.update(stepRawDt);
@@ -530,6 +630,10 @@ function animate(now) {
     visuals.update(liveDt, world, camera);
     filmicPass.uniforms.uTime.value = now * 0.001;
     filmicPass.uniforms.uImpactChroma.value = showcase.impactChroma;
+    const speedBlurAmt = (ultraQualityEnabled && showcase.isLiveCollisionPlaying())
+      ? Math.max(0, Math.min(0.85, (car.speedKmh - 35) / 85)) * showcase.reelTimeScale
+      : 0;
+    filmicPass.uniforms.uSpeedBlur.value = speedBlurAmt;
     composer.render();
     showcase.captureRecordingFrame();
     return;
@@ -550,7 +654,7 @@ function animate(now) {
     let hasGlass = false;
     for (const ev of car.impactEvents) {
       if (ev.intensity > maxImp) maxImp = ev.intensity;
-      if (ev.kind === 'glass') hasGlass = true;
+      if (ev.kind === 'glass' || ev.kind === 'temperedGlass') hasGlass = true;
     }
     if (maxImp > 0.14) {
       sound.playImpact(maxImp, hasGlass);
@@ -566,7 +670,6 @@ function animate(now) {
   }
   sound.update((car.rpm - 800) / 5800, car.throttle, maxSkid, maxWater, car.engineAlive, timeScale);
 
-  // Update camera BEFORE visuals so volumetric cloud billboards face the exact live camera orientation!
   updateCamera(rawDt);
   visuals.update(simDt, world, camera);
 
@@ -578,6 +681,9 @@ function animate(now) {
 
   filmicPass.uniforms.uTime.value = now * 0.001;
   filmicPass.uniforms.uImpactChroma.value = Math.min(1.0, cameraShake * 0.85);
+  filmicPass.uniforms.uSpeedBlur.value = ultraQualityEnabled
+    ? Math.max(0, Math.min(0.85, (car.speedKmh - 38) / 90)) * timeScale
+    : 0;
   composer.render();
 }
 

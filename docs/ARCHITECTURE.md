@@ -42,9 +42,15 @@ Pojazd składa się z **~103 węzłów masowych** połączonych **483 belkami sp
 - Po zerwaniu mocowań (`part.detached === true`), panele przechodzą na **ortonormalny układ lokalny `(u1, n, u2)`** z bezpiecznie ograniczoną kompresją (`0.72..1.02`) i falami zgniotu — zapobiega to odwracaniu siatki (efekt „muszki/kolców”) podczas koziołkowania maski lub zderzaka.
 
 ### Shader PBR odprysków lakieru (`onBeforeCompile`)
-- Atrybuty wierzchołków `aDamage` (float) i `aRestPos` (vec3) sterują w fragment shaderze `MeshPhysicalMaterial`:
-  - Wewnętrzna strona blachy (`!gl_FrontFacing`): ciemnoszary matowy podkład (`roughness = 0.82`, `clearcoat = 0.0`).
-  - Zewnętrzna strona (`vDamage > 0.14`): maska mnożnikowa 3D szumu kierunkowego (rysy wzdłużne w przestrzeni spoczynkowej) lokalnie matowi `clearcoat`, odsłania ciemny podkład oraz szczotkowaną stal bez utraty koloru BMW Fire Orange na reszcie panelu.
+- Atrybuty wierzchołków `aDamage`, `aScrape` (float) i `aRestPos` (vec3) sterują fragment shaderem `MeshPhysicalMaterial`:
+  - Wewnętrzna strona blachy (`!gl_FrontFacing`): ciemnoszary matowy podkład (`clearcoat = 0.0`).
+  - `aDamage` (odkształcenie plastyczne belek): tylko cieniowanie dolin fałd i drobne pęknięcia lakieru na grzbietach przy dużych zgnieceniach.
+  - `aScrape` (akumulowany wyłącznie przy fizycznym kontakcie węzła z barierą, słupem lub asfaltem — `SoftBodyCar.n.scrapeAccum`): cienkie kierunkowe rysy, matowienie `clearcoat` i odsłonięta stal.
+
+### Szyby, poduszki i podwozie
+- Szkło dzielone na strefy: przednia i tylna szyba klejona (shader pajęczyny wokół `uImpactCenter`), boczne hartowane (ukrywane po rozbiciu + zdarzenie `temperedGlass` dla VFX). Tylna szyba pęka tylko przy deformacji tyłu/dachu.
+- Nadkola, podłoga, wydech, dyferencjał, słupki B i progi są skinowane RBF tak jak karoseria, więc zgniatają się razem z nią.
+- Wewnętrzne boczki drzwi (`chassis1`, `cab*`) są odsuwane do `|x| ≤ 0.695 m`, by nie przebijały przez wklęsłe przetłoczenia drzwi.
 
 ---
 
@@ -57,20 +63,23 @@ Scena 3D + 2K HDRI PMREM + Odbicia Planarne WetReflector (HalfFloat)
 RenderPass (WebGLRenderTarget HalfFloatType, 4x MSAA)
   │
   ▼
-UnrealBloomPass (strength=0.28, radius=0.36, threshold=2.15)
-  │  -> świecą wyłącznie iskry HDR, Angel Eyes i karmazynowe LED-y
-  ▼
-FilmicGradeShaderPass (winieta, aberracja chromatyczna uderzeń, kontrast, ziarno)
+GTAOPass (radius=0.38, 16 próbek, Poisson denoise; pomija obiekty przezroczyste/alphaTest/reflektory i tło)
   │
   ▼
-OutputPass (ACES Filmic Tone Mapping + konwersja sRGB)
+UnrealBloomPass (strength=0.26, radius=0.34, threshold=2.15)
+  │  -> świecą wyłącznie iskry HDR, Angel Eyes i karmazynowe LED-y
+  ▼
+FilmicGradeShaderPass (rozmycie prędkości na obrzeżach, nasycenie pod AgX, winieta, aberracja, ziarno)
+  │
+  ▼
+OutputPass (AgX Tone Mapping + konwersja sRGB)
 ```
 
 - **Odbicia planarne (`src/world/WetReflector.js`)**: wirtualna kamera odbita renderuje scenę w liniowym buforze HalfFloat, a fragment shader dodaje 5-próbkowe mikro-rozmycie, wielokierunkowe fale wody, fizyczny spadek Fresnela i miękkie wygaszanie krawędzi kałuży.
 - **Silnik efektów (`src/fx/VFXManager.js`)**:
-  - Iskry HDR: `LineSegments` (`toneMapped: false`, `AdditiveBlending`) rozciągane wektorem prędkości z odbiciami od asfaltu.
-  - Wolumetryczne chmury: `InstancedMesh` z własnym atrybutem instancji `aOpacity` i miękką wielooktawową teksturą chmury (para z chłodnicy, czarny dym V8, dym z opon, mgła wodna, pył z betonu).
-  - Odłamki 3D: pula 260 instancjonowanych wielościanów (`InstancedMesh`) kolorowanych jako lakier, karbon, szkło i metal z grawitacją, obrotem i osiadaniem na asfalcie.
+  - Iskry HDR: `InstancedMesh` wstęg zorientowanych do kamery i rozciągniętych wzdłuż prędkości (`toneMapped: false`, `AdditiveBlending`), chłodzenie ciała doskonale czarnego, rozszczepienie przy odbiciu. Zdarzenia `scrape` mają niską, poziomą trajektorię.
+  - Wolumetryczne chmury: `InstancedMesh` z atrybutami `aOpacity`/`aRot`, teksturą FBM i mapą normalnych oświetlaną kierunkiem słońca w przestrzeni widoku.
+  - Odłamki 3D: dwie pule — nieregularne odłamki karoserii (lakier, plastik, metal) oraz przezroczyste kryształki szkła hartowanego (`temperedGlass`) i odpryski kloszy.
 
 ---
 

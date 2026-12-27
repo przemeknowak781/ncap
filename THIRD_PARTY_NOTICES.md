@@ -15,7 +15,7 @@ This repository bundles the following third-party open-source libraries and Crea
 - **Assets included:**
   - `assets/env/sky_day.hdr` — `kloofendal_38d_partly_cloudy_puresky` (2K HDRI)
   - `assets/env/sky_sunset.hdr` — `belfast_sunset_puresky` (2K HDRI)
-  - `assets/env/sky_night.hdr` — `dresden_station_night` (2K HDRI)
+  - `assets/env/sky_night.hdr` — `kloppenheim_02_puresky` (2K HDRI, plener nocny)
   - `assets/env/studio_car.hdr` — `photo_studio_loft_hall` (2K HDRI)
   - `assets/pbr/asphalt/` — `asphalt_02` (1K diffuse, normal, roughness)
   - `assets/pbr/concrete/` — `concrete_floor_02` (1K diffuse, normal, roughness)
@@ -23,4 +23,4 @@ This repository bundles the following third-party open-source libraries and Crea
 ## 3. Three.js r170 & Official JSM Modules
 - **Location:** `vendor/`
 - **License:** **MIT License** — Copyright © 2010-2024 three.js authors (https://threejs.org/)
-- **Modules included:** `three.module.min.js`, `GLTFLoader.js`, `BufferGeometryUtils.js`, `RGBELoader.js`, `Reflector.js`, `EffectComposer.js`, `RenderPass.js`, `ShaderPass.js`, `UnrealBloomPass.js`, `OutputPass.js`, `MaskPass.js`, `Pass.js`, `CopyShader.js`, `LuminosityHighPassShader.js`, `OutputShader.js`.
+- **Modules included:** `three.module.min.js`, `GLTFLoader.js`, `BufferGeometryUtils.js`, `RGBELoader.js`, `Reflector.js`, `EffectComposer.js`, `RenderPass.js`, `ShaderPass.js`, `UnrealBloomPass.js`, `OutputPass.js`, `MaskPass.js`, `Pass.js`, `CopyShader.js`, `LuminosityHighPassShader.js`, `OutputShader.js`, `GTAOPass.js`, `GTAOShader.js`, `PoissonDenoiseShader.js`, `SimplexNoise.js`, `RoundedBoxGeometry.js`.

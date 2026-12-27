@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RGBELoader } from '../../vendor/jsm/loaders/RGBELoader.js';
-import { createWetReflector } from '../world/WetReflector.js?v=18';
+import { createWetReflector } from '../world/WetReflector.js?v=22';
 
 // KINETIC IMPACT — AAA Automotive Realism Benchmark, LookDev Lab & 5-Crash Cinematic Video Showcase
 // Features:
@@ -16,16 +16,16 @@ export const SHOWCASE_HDRIS = {
     label: 'Dzień (HDRI)',
     file: './assets/env/sky_day.hdr',
     fogColor: 0xb6cde3,
-    fogDensity: 0.0014,
-    bgBlur: 0.015,
-    bgIntensity: 0.95,
-    exposure: 0.96,
+    fogDensity: 0.0012,
+    bgBlur: 0.008,
+    bgIntensity: 0.96,
+    exposure: 1.04,
     sunColor: 0xfff5e4,
-    sunIntensity: 2.75,
+    sunIntensity: 2.95,
     sunPos: [32, 46, 22],
     hemiSky: 0xdbeafe,
     hemiGround: 0x334155,
-    hemiIntensity: 0.65,
+    hemiIntensity: 0.68,
     accentIntensity: 0.0,
     floodlights: 0.0,
     autoLights: false,
@@ -35,36 +35,36 @@ export const SHOWCASE_HDRIS = {
     label: 'Złota godzina',
     file: './assets/env/sky_sunset.hdr',
     fogColor: 0x9e6a56,
-    fogDensity: 0.0020,
-    bgBlur: 0.02,
-    bgIntensity: 0.85,
-    exposure: 0.78,
+    fogDensity: 0.0018,
+    bgBlur: 0.012,
+    bgIntensity: 0.88,
+    exposure: 0.90,
     sunColor: 0xffa458,
-    sunIntensity: 1.75,
+    sunIntensity: 2.15,
     sunPos: [-42, 14, 26],
     hemiSky: 0xfdba74,
     hemiGround: 0x1e293b,
-    hemiIntensity: 0.42,
+    hemiIntensity: 0.46,
     accentIntensity: 0.0,
-    floodlights: 0.55,
+    floodlights: 0.50,
     autoLights: true,
   },
   night: {
     id: 'night',
-    label: 'Noc (Latarnie)',
+    label: 'Noc (Tor HDRI)',
     file: './assets/env/sky_night.hdr',
-    fogColor: 0x060b16,
-    fogDensity: 0.0038,
-    bgBlur: 0.03,
-    bgIntensity: 0.72,
-    exposure: 0.88,
-    sunColor: 0x60a5fa,
-    sunIntensity: 0.30,
-    sunPos: [18, 28, -22],
-    hemiSky: 0x162b4a,
-    hemiGround: 0x070b14,
-    hemiIntensity: 0.22,
-    accentIntensity: 0.45,
+    fogColor: 0x050912,
+    fogDensity: 0.0026,
+    bgBlur: 0.0,
+    bgIntensity: 0.16,
+    exposure: 0.94,
+    sunColor: 0x8bb8f8,
+    sunIntensity: 0.42,
+    sunPos: [20, 32, -24],
+    hemiSky: 0x162947,
+    hemiGround: 0x05080f,
+    hemiIntensity: 0.26,
+    accentIntensity: 0.55,
     floodlights: 1.0,
     autoLights: true,
   },
@@ -73,16 +73,16 @@ export const SHOWCASE_HDRIS = {
     label: 'Studio LookDev',
     file: './assets/env/studio_car.hdr',
     fogColor: 0x1e2430,
-    fogDensity: 0.0028,
-    bgBlur: 0.07,
-    bgIntensity: 0.72,
-    exposure: 1.02,
+    fogDensity: 0.0026,
+    bgBlur: 0.06,
+    bgIntensity: 0.74,
+    exposure: 1.06,
     sunColor: 0xf8fafc,
-    sunIntensity: 1.65,
+    sunIntensity: 1.80,
     sunPos: [16, 28, 18],
     hemiSky: 0xe2e8f0,
     hemiGround: 0x1e293b,
-    hemiIntensity: 0.50,
+    hemiIntensity: 0.52,
     accentIntensity: 1.1,
     floodlights: 0.2,
     autoLights: false,
@@ -684,12 +684,14 @@ export class ShowcaseMode {
     // 2. Real-Time HDR Rippled Fresnel Planar Wet-Asphalt Reflector directly beneath & around the BMW M3!
     // Reflects the live BMW bodywork, glowing Angel Eyes, red LEDs, sparks & HDRI sky in real time!
     const mainWetRefl = createWetReflector(13.5, 20.0, {
-      textureWidth: 640,
-      textureHeight: 640,
+      textureWidth: 768,
+      textureHeight: 768,
       color: 0x09131f,
-      wetness: 0.85 * this.state.wetness,
-      rippleStrength: 0.012,
+      wetness: 0.88 * this.state.wetness,
+      rippleStrength: 0.011,
       edgeFade: 0.16,
+      asphaltNormal: this.world.asphaltPbr?.normalMap,
+      asphaltRough: this.world.asphaltPbr?.roughnessMap,
     });
     mainWetRefl.position.set(-0.6, 0.015, 0.5);
     this.showcaseGroup.add(mainWetRefl);
@@ -747,7 +749,10 @@ export class ShowcaseMode {
       this._buildShowcaseStage();
       this.car.reset({ x: 0, y: 0.03, z: 0 }, 0);
       for (let f = 0; f < 20; f++) this.car.step(1 / 60, this.world);
-      for (const n of this.car.nodes) n.damageAccum = 0;
+      for (const n of this.car.nodes) {
+        n.damageAccum = 0;
+        n.scrapeAccum = 0;
+      }
       for (const bm of this.car.beams) {
         bm.deformRatio = 0;
         bm.broken = false;
@@ -1183,6 +1188,11 @@ export class ShowcaseMode {
     this.reelTimeScale = 1.0;
     const wasRecording = this.recording;
     if (wasRecording) this._stopVideoRecording();
+
+    // Restore clean LookDev showroom stage & pristine car after finishing the 5-collision reel!
+    this.applyDamagePreset('pristine');
+    this.loadHDRI('day', true);
+    this.selectCameraPreset('hero', true);
 
     const caption = document.getElementById('showcase-caption');
     if (caption) caption.classList.add('hidden');

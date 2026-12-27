@@ -22,16 +22,30 @@ Działa w **100% lokalnie bez Node.js i bez bundlera** (czyste moduły ES + Thre
 - **Jednorodna subdywizja długich trójkątów** (`<= 14.5 cm`) + **gładki skinning RBF (4-najbliższe węzły IDW)** zachowujący oryginalne normalne modelu i zapobiegający ostrym, „kolczastym” artefaktom.
 - **Ortonormalna rama odrywanych paneli** (odpadająca maska, zderzaki i drzwi zachowują realną bryłę z ograniczonym zgniotem oraz ciemnoszarym matowym spodem blachy `!gl_FrontFacing`).
 - **Modelowany 3D silnik BMW S65 4.0L V8** (karbonowy kolektor `M Power`, 8 chromowanych przepustnic ITB, pokrywy zaworów, kolektory wydechowe, chłodnica z wentylatorami, rozpórka kielichów) + **animowane 3D zawieszenie coilover** z pełną ochroną przed przenikaniem (zero prześwitywania w nieuszkodzonym aucie, live OBB wrapping zgniatanej blachy na bloku V8).
-- **Dynamiczny shader PBR zadrapań lakieru (`onBeforeCompile`)**: w strefach zgniotu zdziera lakier bezbarwny (*clearcoat*) z mikro-ziarnem metalicznym, odsłaniając lokalne rysy ciemnego podkładu i szczotkowanej stali.
-- **Cień kontaktowy AO** (podwozie + 4 opony, zanikający realistycznie podczas skoku z rampy), 3D ringi **BMW Angel Eyes** i karmazynowe listwy tylne LED.
+- **Dwumechanizmowy shader PBR lakieru (`onBeforeCompile`)**: `aDamage` (zagięcia blachy) cieniuje doliny fałd, a `aScrape` (wyłącznie realny kontakt z barierą/słupem/asfaltem) rysuje cienkie kierunkowe rysy i odsłania stal — bez „krowich łat” na nieuderzonych panelach.
+- **Precyzyjne cięcie paneli płaszczyznami** wzdłuż fabrycznych szczelin drzwi, maski i zderzaków (brak poszarpanych „zębów”).
+- **Strefowe szyby**: klejona przednia/tylna z shaderem pajęczyny pęknięć wokół punktu uderzenia oraz hartowane boczne, które rozsypują się w 3D kryształki.
+- **Poduszki powietrzne SRS** (kierowca, pasażer, pikowane kurtyny boczne) odpalane przy ≥18 G.
+- **Podwozie skinowane z soft-body**: nadkola, podłoga, wydech, dyferencjał i progi zgniatają się razem z karoserią.
+- **Felgi Satin Anthracite** z rozmyciem obrotu, nawiercane tarcze żarzące się od temperatury hamowania, ugięcie i utrata powietrza w oponach.
+- **Klosze z poliwęglanu** nad reflektorami, ringi **BMW Angel Eyes** i trzy listwy LED tylnych lamp E92 LCI generowane shaderem.
+- **Cień kontaktowy AO** (podwozie + 4 opony, zanikający realistycznie podczas skoku z rampy).
 
 ### 3. Rendering HDR, odbicia planarne i silnik FX (`src/fx/VFXManager.js`, `src/world/WetReflector.js`)
-- **4 prawdziwe 2K HDRI CC0 z Poly Haven**: *Słoneczny dzień*, *Złota godzina*, *Noc (latarnie)*, *Studio LookDev*.
-- **Pipeline HalfFloat HDR**: `RenderPass` → selektywny `UnrealBloomPass` (próg `2.15`) → filmowy `ShaderPass` (winieta, aberracja chromatyczna wyzwalana uderzeniem, delikatne ziarno) → `OutputPass` (ACES Filmic).
-- **Odbicia planarne HDR w czasie rzeczywistym** na mokrym asfalcie i kałużach (odbijają karoserię BMW, światła LED, iskry, bariery i niebo z animowanym falowaniem wody i Fresnelem).
-- **Instancjonowany silnik VFX**: rozciągane prędkością **iskry HDR** odbijające się od asfaltu, miękkie **wolumetryczne chmury** (para z rozbitej chłodnicy, ciemny dym silnika V8, dym z opon, mgła wodna), smugi rozprysków wody, **260 trójwymiarowych odłamków** (lakier Fire Orange, karbon, szkło, metal) oraz **rozlewająca się błyszcząca kałuża płynu chłodniczego i oleju**.
+- **4 prawdziwe 2K HDRI CC0 z Poly Haven**: *Słoneczny dzień*, *Złota godzina*, *Noc (plener)*, *Studio LookDev*.
+- **Pipeline HalfFloat HDR**: `RenderPass` → `GTAOPass` (okluzja otoczenia w nadkolach, komorze V8 i fałdach blachy) → selektywny `UnrealBloomPass` → filmowy `ShaderPass` (rozmycie prędkości na obrzeżach, winieta, aberracja przy uderzeniu, ziarno) → `OutputPass` (**AgX**).
+- **Przełącznik jakości `Ultra / High`** (przycisk w pasku lub klawisz `O`) — włącza/wyłącza GTAO, rozmycie ruchu i podwyższoną rozdzielczość renderu.
+- **Odbicia planarne HDR** na mokrym asfalcie modulowane maską kałuż FBM oraz normal/roughness asfaltu PBR (głębokie kałuże jak lustro, wilgotny asfalt rozprasza odbicie).
+- **Świat**: fazowane bariery betonowe z blokiem **Euro NCAP ODB (plaster miodu)**, stalowy słup z rękawem ostrzegawczym, iglaki z teksturą igliwia, pawilon z mullionami, słupami i bramami segmentowymi.
+- **VFX 2.0**: iskry HDR jako wstęgi skierowane do kamery (biały rdzeń → bursztynowy ogon, niski „kogut” przy szlifowaniu, rozszczepienie przy odbiciu), para i dym FBM z mapą normalnych oświetlane słońcem, nieregularne odłamki karoserii, kryształki szkła hartowanego oraz rozlewająca się kałuża płynu chłodniczego i oleju.
 
 ![KINETIC IMPACT — LookDev Showcase (Złota godzina)](docs/hero_lookdev.jpg)
+
+| Wrak po zderzeniu czołowym 90 km/h | Nocny poślizg i uderzenie w barierę ODB |
+| :---: | :---: |
+| ![Wrak po zderzeniu](docs/showcase_wreck.jpg) | ![Noc — bariera ODB](docs/showcase_night.jpg) |
+
+> **Znane ograniczenia (v22):** na lewych drzwiach nieuszkodzonego auta wciąż widać cienkie poziome ciemne smugi (prawdopodobnie przenikanie wewnętrznej powłoki modelu glTF lub cień w głębokim przetłoczeniu), a rysy kontaktowe na drzwiach po zderzeniu offsetowym są jeszcze zbyt kontrastowe.
 
 ---
 

@@ -41,6 +41,12 @@ export class SoftBodyCar {
     this.filteredAccel = { x: 0, y: 0, z: 0 };
 
     this.windshieldShattered = false;
+    this.windshieldImpactLocal = { x: 0.25, y: 0.92, z: 0.85 };
+    this.rearGlassShattered = false;
+    this.sideGlassLeftShattered = false;
+    this.sideGlassRightShattered = false;
+    this.airbagsDeployed = false;
+    this.airbagDeployTime = -1;
     this.radiatorDamaged = false;
     this.engineAlive = true;
     this.headlightLeftBroken = false;
@@ -126,6 +132,12 @@ export class SoftBodyCar {
     this.filteredAccel = { x: 0, y: 0, z: 0 };
 
     this.windshieldShattered = false;
+    this.windshieldImpactLocal = { x: 0.25, y: 0.92, z: 0.85 };
+    this.rearGlassShattered = false;
+    this.sideGlassLeftShattered = false;
+    this.sideGlassRightShattered = false;
+    this.airbagsDeployed = false;
+    this.airbagDeployTime = -1;
     this.radiatorDamaged = false;
     this.engineAlive = true;
     this.headlightLeftBroken = false;
@@ -185,6 +197,7 @@ export class SoftBodyCar {
       groundContact: false,
       contactIntensity: 0,
       damageAccum: 0,
+      scrapeAccum: 0,
     };
 
     this.nodes.push(node);
@@ -312,17 +325,17 @@ export class SoftBodyCar {
     // Wheelbase: +1.42 to -1.42 (2.84m). Total length: +2.34 to -2.30 (4.64m). Width: 1.84m. Roof: 1.43m.
 
     // Slice F0: Front Radiator Core / Twin-Kidney Support (z = +2.18)
-    this._addNode('f0_bl',  0.74, 0.30,  2.14, 14, { zone: 'front', radius: 0.14 });
-    this._addNode('f0_bm',  0.00, 0.30,  2.20, 14, { zone: 'front', radius: 0.14 });
-    this._addNode('f0_br', -0.74, 0.30,  2.14, 14, { zone: 'front', radius: 0.14 });
+    this._addNode('f0_bl',  0.74, 0.30,  2.14, 14, { zone: 'front', radius: 0.085 });
+    this._addNode('f0_bm',  0.00, 0.30,  2.20, 14, { zone: 'front', radius: 0.085 });
+    this._addNode('f0_br', -0.74, 0.30,  2.14, 14, { zone: 'front', radius: 0.085 });
     this._addNode('f0_tl',  0.72, 0.76,  2.10, 12, { zone: 'front', radius: 0.13 });
     this._addNode('f0_tm',  0.00, 0.78,  2.16, 12, { zone: 'front', radius: 0.13 });
     this._addNode('f0_tr', -0.72, 0.76,  2.10, 12, { zone: 'front', radius: 0.13 });
 
     // Slice F05: Mid Front Crumple Bay (z = +1.78)
-    this._addNode('f05_bl',  0.76, 0.30,  1.78, 18, { zone: 'front', radius: 0.14 });
-    this._addNode('f05_bm',  0.00, 0.30,  1.80, 18, { zone: 'front', radius: 0.14 });
-    this._addNode('f05_br', -0.76, 0.30,  1.78, 18, { zone: 'front', radius: 0.14 });
+    this._addNode('f05_bl',  0.76, 0.30,  1.78, 18, { zone: 'front', radius: 0.09 });
+    this._addNode('f05_bm',  0.00, 0.30,  1.80, 18, { zone: 'front', radius: 0.09 });
+    this._addNode('f05_br', -0.76, 0.30,  1.78, 18, { zone: 'front', radius: 0.09 });
     this._addNode('f05_tl',  0.76, 0.84,  1.76, 14, { zone: 'front', radius: 0.13 });
     this._addNode('f05_tm',  0.00, 0.86,  1.78, 14, { zone: 'front', radius: 0.13 });
     this._addNode('f05_tr', -0.76, 0.84,  1.76, 14, { zone: 'front', radius: 0.13 });
@@ -565,6 +578,8 @@ export class SoftBodyCar {
         grounded: false,
         surface: { type: 'dry', mu: 1.02, label: 'SUCHY ASFALT' },
         detached: false,
+        deflated: false,
+        brakeHeat: 0,
         camberBend: 0,
       });
     });
@@ -581,10 +596,10 @@ export class SoftBodyCar {
     const fbZs = [ 2.18,  2.30, 2.35, 2.30, 2.18];
     const fbGrid = [[], []];
     for (let r = 0; r < 2; r++) {
-      const y = r === 0 ? 0.26 : 0.56;
+      const y = r === 0 ? 0.27 : 0.56;
       for (let c = 0; c < 5; c++) {
         const id = `fb_${r}_${c}`;
-        this._addNode(id, fbXs[c], y, fbZs[c], 3.2, { partId: 'frontBumper', zone: 'front', radius: 0.11 });
+        this._addNode(id, fbXs[c], y, fbZs[c], 3.2, { partId: 'frontBumper', zone: 'front', radius: 0.085 });
         fbGrid[r].push(id);
       }
     }
@@ -686,21 +701,21 @@ export class SoftBodyCar {
     const rbZs = [-2.24, -2.32, -2.24];
     const rbGrid = [[], []];
     for (let r = 0; r < 2; r++) {
-      const y = r === 0 ? 0.27 : 0.64;
+      const y = r === 0 ? 0.28 : 0.64;
       for (let c = 0; c < 3; c++) {
         const id = `rb_${r}_${c}`;
-        this._addNode(id, rbXs[c], y, rbZs[c], 3.8, { partId: 'rearBumper', zone: 'rear', radius: 0.12 });
+        this._addNode(id, rbXs[c], y, rbZs[c], 1.9, { partId: 'rearBumper', zone: 'rear', radius: 0.095 });
         rbGrid[r].push(id);
       }
     }
     this._linkPanelGrid(rbGrid, {
-      type: 'panel', zone: 'rear', k: 40000, zeta: 0.32,
-      deformThreshold: 0.022, plasticRate: 0.70, minLenRatio: 0.32, breakThreshold: 0.72,
+      type: 'panel', zone: 'rear', k: 46000, zeta: 0.34,
+      deformThreshold: 0.03, plasticRate: 0.65, minLenRatio: 0.34, breakThreshold: 0.78,
     });
 
     const rbMount = {
-      type: 'mount', zone: 'rear', k: 38000, zeta: 0.32,
-      deformThreshold: 0.06, breakThreshold: 0.30, partMount: 'rearBumper',
+      type: 'mount', zone: 'rear', k: 68000, zeta: 0.36,
+      deformThreshold: 0.10, breakThreshold: 0.58, partMount: 'rearBumper',
     };
     const rbTB = ['r1_bl', 'r1_bm', 'r1_br'];
     const rbTT = ['r1_tl', 'r1_tm', 'r1_tr'];
@@ -852,6 +867,14 @@ export class SoftBodyCar {
         if (dist < bm.bumpStopLen) {
           kEff = bm.k * 6.5;
           dEff = bm.d * 2.2;
+          // Emit realistic titanium undertray scrape rooster-tail sparks when suspension slams onto bump-stops at speed!
+          if (relVel < -2.2 && this.speedKmh > 35 && Math.random() < 0.08 && this.impactEvents.length < 18) {
+            this.impactEvents.push({
+              x: a.x, y: Math.max(0.04, a.y - a.radius + 0.03), z: a.z,
+              intensity: clamp(-relVel / 6.5, 0.45, 1.0),
+              kind: 'scrape',
+            });
+          }
         } else if (dist > bm.droopStopLen) {
           kEff = bm.k * 4.5;
           dEff = bm.d * 1.8;
@@ -933,11 +956,15 @@ export class SoftBodyCar {
             n.vz = (n.vz - vtZ) + vtZ * drag;
 
             const scrapeSpd = Math.hypot(vtX, vtZ);
-            if (scrapeSpd > 4.5 || impactSpd > 3.5) {
-              n.contactIntensity = Math.min(1, (scrapeSpd * 0.05) + (impactSpd * 0.12));
-              if (Math.random() < 0.05 && this.impactEvents.length < 18) {
+            if ((scrapeSpd > 5.5 && impactSpd > 1.8) || impactSpd > 4.0) {
+              n.contactIntensity = Math.min(1, (scrapeSpd * 0.04) + (impactSpd * 0.11));
+              // Time-scaled physical abrasion (only on genuine hard bottom-out, never on gentle ramp entry!)
+              if (this.majorCrashDetected || impactSpd > 2.8) {
+                n.scrapeAccum = Math.min(1, n.scrapeAccum + n.contactIntensity * dt * 7.5);
+              }
+              if (Math.random() < 0.14 && this.impactEvents.length < 18) {
                 this.impactEvents.push({
-                  x: n.x, y: groundH + 0.05, z: n.z,
+                  x: n.x, y: groundH + 0.04, z: n.z,
                   intensity: n.contactIntensity,
                   kind: 'scrape',
                 });
@@ -953,9 +980,11 @@ export class SoftBodyCar {
         const impactSpd = hit.impactSpeed;
         if (impactSpd > 2.2) {
           n.contactIntensity = Math.min(1, impactSpd / 20);
+          n.scrapeAccum = Math.min(1, n.scrapeAccum + clamp(impactSpd / 24, 0.08, 0.65));
           if (impactSpd > 3.5 && this.impactEvents.length < 24) {
             this.impactEvents.push({
               x: hit.x, y: hit.y, z: hit.z,
+              lx: n.lx, ly: n.ly, lz: n.lz,
               intensity: clamp(impactSpd / 22, 0.15, 1.0),
               kind: hit.kind || 'impact',
             });
@@ -1274,6 +1303,14 @@ export class SoftBodyCar {
 
       w.angularVel = wheelLocked ? 0 : (vLong / w.radius);
       w.spinAngle += w.angularVel * dt;
+
+      // Thermal brake rotor heating under heavy high-speed braking + convective cooling
+      if (serviceBrake > 0.25 && Math.abs(vLong) > 6.0) {
+        const heatRate = (w.isFront ? 0.52 : 0.32) * serviceBrake * (Math.abs(vLong) / 25);
+        w.brakeHeat = clamp(w.brakeHeat + heatRate * dt, 0, 1);
+      } else {
+        w.brakeHeat = Math.max(0, w.brakeHeat - (0.14 + Math.abs(vLong) * 0.008) * dt);
+      }
     }
 
     this.currentSurface = worstSurface;
@@ -1409,7 +1446,14 @@ export class SoftBodyCar {
       part.damage = Math.max(maxDeform, broken / total);
 
       const detachRatio = key.startsWith('wheel') ? 0.5 : 0.62;
-      if (!part.detached && broken / total >= detachRatio) {
+      // Rear bumper ONLY detaches if the rear zone actually suffered direct contact or structural deformation (never from frontal deceleration inertia!)
+      let allowDetach = true;
+      if (key === 'rearBumper') {
+        let rearContact = 0;
+        for (const nIdx of part.nodeIds) rearContact = Math.max(rearContact, this.nodes[nIdx].scrapeAccum);
+        allowDetach = rearContact > 0.05 || this.getZoneIntegrity('rear') < 0.78;
+      }
+      if (!part.detached && allowDetach && broken / total >= detachRatio) {
         part.detached = true;
         for (const bm of part.mountBeams) bm.broken = true;
         if (key.startsWith('wheel')) {
@@ -1423,18 +1467,63 @@ export class SoftBodyCar {
       const part = this.parts[w.partId];
       if (!w.detached && part) {
         w.camberBend = part.damage * (w.side);
+        if (!w.deflated && part.damage > 0.48) {
+          w.deflated = true;
+        }
       }
     }
 
     const frontInt = this.getZoneIntegrity('front');
     const cabinInt = this.getZoneIntegrity('cabin');
-    if (!this.windshieldShattered && (cabinInt < 0.90 || frontInt < 0.66 || this.peakG > 22)) {
+    const rearInt = this.getZoneIntegrity('rear');
+
+    // 1. Laminated Front Windshield: localized radial spiderweb around strongest impact side
+    if (!this.windshieldShattered && (cabinInt < 0.91 || frontInt < 0.72 || this.peakG > 21)) {
       this.windshieldShattered = true;
+      const fL = this.nodeMap.get('f1_tl').damageAccum;
+      const fR = this.nodeMap.get('f1_tr').damageAccum;
+      const biasX = Math.abs(fL - fR) > 0.08 ? (fL > fR ? 0.38 : -0.38) : 0.18;
+      this.windshieldImpactLocal = { x: biasX, y: 0.96, z: 0.72 };
       this.impactEvents.push({
-        x: this.basis.pos.x, y: this.basis.pos.y + 0.5, z: this.basis.pos.z,
-        intensity: 0.9,
+        x: this.basis.pos.x + this.basis.forward.x * 0.65,
+        y: this.basis.pos.y + 0.52,
+        z: this.basis.pos.z + this.basis.forward.z * 0.65,
+        intensity: 0.85,
         kind: 'glass',
       });
+    }
+
+    // 2. Tempered Side Windows: shatter completely into 3D cubes on heavy cabin/door shock!
+    if (!this.sideGlassLeftShattered && (this.parts.doorFL.damage > 0.42 || this.parts.doorFL.detached || (this.peakG > 30 && frontInt < 0.68))) {
+      this.sideGlassLeftShattered = true;
+      this.impactEvents.push({
+        x: this.basis.pos.x + this.basis.left.x * 0.76,
+        y: this.basis.pos.y + 0.48,
+        z: this.basis.pos.z + this.basis.forward.z * 0.05,
+        intensity: 1.0,
+        kind: 'temperedGlass',
+      });
+    }
+    if (!this.sideGlassRightShattered && (this.parts.doorFR.damage > 0.42 || this.parts.doorFR.detached || (this.peakG > 36 && frontInt < 0.60))) {
+      this.sideGlassRightShattered = true;
+      this.impactEvents.push({
+        x: this.basis.pos.x - this.basis.left.x * 0.76,
+        y: this.basis.pos.y + 0.48,
+        z: this.basis.pos.z + this.basis.forward.z * 0.05,
+        intensity: 1.0,
+        kind: 'temperedGlass',
+      });
+    }
+
+    // 3. Rear Window: ONLY fractures if rear or roof actually takes structural deformation!
+    if (!this.rearGlassShattered && (rearInt < 0.82 || cabinInt < 0.83)) {
+      this.rearGlassShattered = true;
+    }
+
+    // 4. Rapid SRS Airbag Deployment (Front + Side Curtain) on severe >= 18G crash!
+    if (!this.airbagsDeployed && (this.peakG > 18.0 || frontInt < 0.74 || cabinInt < 0.90)) {
+      this.airbagsDeployed = true;
+      this.airbagDeployTime = this.elapsedTime;
     }
     const radTop = this.nodeMap.get('f05_tm');
     const radBot = this.nodeMap.get('f05_bm');
